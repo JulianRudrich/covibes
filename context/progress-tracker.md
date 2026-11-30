@@ -14,6 +14,7 @@ Finish M8: review and integrate specs 43, 44, 46 and 53, then build 45, 51, 52 a
 
 ## In progress
 - In review: spec 43 workspaces (PR #9), 44 AI providers and workspace funding (PR #14), 46 GitHub (PR #10), 53 project memory (PR #13), and the fixes for staged board history (PR #12) and the durable save status in the browser (PR #15).
+- Spec 43 includes workspace, member, invitation and project lifecycle flows in Studio, with verified invitation admission and the account deletion lifecycle wired.
 - Open: specs 45, 51, 52, 54, 35 and 34, coordinated in `execution-plan.md`.
 
 ## Done

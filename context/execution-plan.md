@@ -38,10 +38,11 @@ The owner authorized parallel implementation on 2026-11-17 and restored the Covi
 | 55 | Entirely new product design | Closed by owner on 2026-11-24; prototype archived |
 | 56 | Studio styling for the project search, the board overview, edge labels and the own avatar | Completed on main |
 | 35a | Backups with point-in-time recovery, offsite copy, weekly restore check | Completed on main |
-| 35b | Monitoring of the running instance and the runbook | After 35a |
+| 35b | Monitoring of the running instance, alerts to the operator and the runbook | In progress |
 | 35c | Staging next to production | After 35a |
 | 35d | Own domain, mail sender, legal notice and privacy policy | Source part possible; texts and facts from the owner |
 | 35e | Hosting, data processing agreements, monetization, real deployment | Owner decisions required |
+| 57 | Error reports from the browser | After 35b |
 | 34 | Multi-user end-to-end acceptance | After behavior/design and staging contracts |
 
 Specs 50–54 may be implemented from the authorized product outline before real

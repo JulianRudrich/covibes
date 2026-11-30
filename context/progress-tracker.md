@@ -10,11 +10,12 @@
 **M5 completed (2026-10-03): the result is complete** with the project plan as a shared document, generated and updated by the moderator as suggestions and kept in versions, the roadmap on the canvas with tasks that are assigned to members, the exports of boards and plan, and the package for coding agents with the moderator's suggestions and written-out feature specs. Before it, M4 (collaboration) was completed on 2026-10-02. Next is M7 (polish); the product is built spec by spec.
 
 ## Current goal
-Finish M8: review and integrate specs 44, 46 and 53, then build 45, 51, 52 and 54. The remaining rework precedes the launch (35d, 35e) and acceptance (34). The source parts of the launch preparation run next to it: 35a is done, 35b (monitoring) and 35c (staging) follow.
+Finish M8: review and integrate specs 44, 46 and 53, then build 45, 51, 52 and 54. The remaining rework precedes the launch (35d, 35e) and acceptance (34). The source parts of the launch preparation run next to it: 35a is done, 35b (monitoring) is in progress, 35c (staging) and 57 (error reports from the browser) follow.
 
 ## In progress
 - In review: 44 AI providers and workspace funding (PR #14), 46 GitHub (PR #10), 53 project memory (PR #13), and the durable save status in the browser (PR #15). Spec 43 (PR #9) and the staged board history (PR #12) are on `main` since 2026-11-30.
-- Open: specs 45, 51, 52, 54, 35b to 35e and 34, coordinated in `execution-plan.md`.
+- In progress: spec 35b, monitoring and alerts for the operator (branch `spec/35b-monitoring`).
+- Open: specs 45, 51, 52, 54, 35c to 35e, 57 and 34, coordinated in `execution-plan.md`.
 
 ## Done
 - [x] **Spec 35a, backups with point-in-time recovery and a tested restore (2026-11-30):**

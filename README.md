@@ -147,7 +147,7 @@ The [CI workflow](.github/workflows/ci.yml) runs the checks, a production build 
 
 ## Self-hosting
 
-A private instance runs with Docker Compose: PostgreSQL, a setup step, the app and the worker, behind a web server with HTTPS. Sign-in works by email, with passkeys and with configured identity providers. [`deploy/README.md`](deploy/README.md) covers the first start, sign-in, the web server in front, updates, backups and security, with a [Compose setup](deploy/compose.yaml) and an [environment template](deploy/.env.example). `/health` reports that the process is alive; `/ready` checks the database, the migrations, the worker and the collaboration storage, and reports AI problems separately.
+A private instance runs with Docker Compose: PostgreSQL, a setup step, the app, the worker and a backup service, behind a web server with HTTPS. Sign-in works by email, with passkeys and with configured identity providers. Database and uploaded files are backed up on their own, encrypted, optionally into an S3-compatible bucket. Any moment of the last 14 days can be restored, and a backup is restored every week to check it. [`deploy/README.md`](deploy/README.md) covers the first start, sign-in, the web server in front, updates, backups and security, with a [Compose setup](deploy/compose.yaml) and an [environment template](deploy/.env.example). `/health` reports that the process is alive; `/ready` checks the database, the migrations, the worker and the collaboration storage, and reports AI problems separately.
 
 Application data stays on the instance, in PostgreSQL and the file storage. AI requests send the context a task needs to the configured provider, and GitLab and mail use their configured services; review them before you invite a team.
 

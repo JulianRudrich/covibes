@@ -58,16 +58,17 @@
 ### Database image (`deploy/postgres/`)
 - `Dockerfile`: based on `postgres:18`. It installs `pgbackrest`, `restic`, `curl` and `jq` without recommended packages, copies `covibes-backup` to `/usr/local/bin` and prepares the spool and lock directories for the user `postgres`.
 - `covibes-backup` (bash, checked with ShellCheck): reads every setting from the environment and maps it to pgBackRest's `PGBACKREST_*` variables and restic's variables. Commands:
-  - `archive-push <wal>`: the database's `archive_command`
-  - `run`: the schedule
+  - `database postgres …`: the database's entry point. It sets the variables and starts the image's own entry point, so the archive and restore commands find them.
+  - `run`: the schedule; `round`: one round of it now
   - `backup full|diff`, `snapshot`, `check`: what the schedule does, also by hand through `docker compose exec backup …`
   - `status`: JSON with the newest backups, snapshots, checks and the archive state
   - `health`: exit code and reason for Docker
   - `restore latest|<time> [--from local|offsite]`
+  - `pgbackrest …` and `restic local|offsite …`: the tools with these settings, for inspection
 - The schedule keeps its state (last check, requested full backup) in the backup volume. Everything else is read from the repositories.
 
 ### Compose (`deploy/compose.yaml`)
-- `db`: built from `deploy/postgres` as `covibes-postgres:latest`. It runs PostgreSQL with `archive_mode=on`, `archive_command='covibes-backup archive-push %p'` and `archive_timeout=60`, and mounts `backups` and `pg-run`.
+- `db`: built from `deploy/postgres` as `covibes-postgres:latest`. It starts through `covibes-backup database` with an init process, so pgBackRest's background archiver never becomes a child of PostgreSQL. It runs PostgreSQL with `archive_mode=on`, `archive_command='pgbackrest --stanza=covibes archive-push %p'` and `archive_timeout=60`, and mounts `backups` and `pg-run`.
 - `backup`: the same image as user `postgres` with `covibes-backup run`. It mounts `db-data` (read-only), `pg-run`, `backups` and `files-data` (read-only), starts once the database is healthy and has a health check with a start period long enough for the first full backup.
 - `restore`: the same image in the profile `restore`, so `up` does not start it. It mounts `db-data`, `files-data` and `backups` writable and `pg-run` to see whether the database runs.
 - The backup settings are one shared block, used by all three.
@@ -76,13 +77,15 @@
 - `BACKUP_PASSPHRASE` (required), `BACKUP_RETENTION_DAYS`, `BACKUP_S3_*`, `BACKUP_HEARTBEAT_URL`, each explained
 
 ### Test (`deploy/test/` and `.github/workflows/backup.yml`)
-- A script runs the whole deployment with a test environment and a local S3 server over TLS (VersityGW, Apache-2.0, only in the test):
-  1. wait for the first full backup
-  2. write rows A, note the time, write rows B, put a file in place and take a snapshot, then delete the file
-  3. restore to the noted time: A and the file are back, B is not
-  4. run the restore check
-  5. lose the data, file and backup volumes, restore the latest state from the bucket alone
-  6. break the check on purpose with a file key that has no file, and expect a failed check and an unhealthy service
+- `backup-test.sh` runs the whole deployment with a test environment. `compose.test.yaml` adds a receiver for the heartbeat and a local S3 server over TLS (VersityGW, Apache-2.0, only in the test). The script:
+  1. checks that the deployment does not start without `BACKUP_PASSPHRASE`
+  2. waits for the first full backup and the first restore check
+  3. checks that a change reaches the archive within about a minute without help
+  4. writes rows A and a file, takes a snapshot and notes the time; then writes rows B, deletes the file and takes another snapshot
+  5. restores to the noted time: A and the file are back, B is not
+  6. runs the restore check and checks that a healthy round calls the heartbeat
+  7. breaks the check on purpose with a file key that has no file. It expects a failed check, an unhealthy service and no heartbeat, then repairs it.
+  8. loses the data, file and backup volumes and restores the latest state from the bucket alone
 - The workflow runs the script on pull requests and pushes that touch `deploy/`, the `Dockerfile`, the migrations or itself, weekly, and by hand. The Lint workflow checks the scripts with ShellCheck.
 
 ### Documentation
@@ -103,12 +106,26 @@
 - In the test only: VersityGW (Apache-2.0) as the S3 server
 
 ## Checklist
-- [ ] The images build. `docker compose up -d --build` starts database, setup, app, worker and backup, and the first full backup and files snapshot are taken without a manual step; the backup service turns healthy.
-- [ ] WAL reaches the repositories continuously: a change is archived within about a minute, in both repositories when a bucket is configured.
-- [ ] A restore to a point in time brings back exactly that moment: rows written before it are there, rows written after it are not, and a file deleted after it is back.
-- [ ] After losing the data, file and backup volumes, the latest state comes back from the bucket alone.
-- [ ] The restore check passes on a healthy instance. With a referenced file that is not in the backup it fails, logs `restore_check_failed` and turns the service unhealthy.
-- [ ] Without `BACKUP_PASSPHRASE` the deployment does not start and names the variable.
-- [ ] The heartbeat is called after a healthy round and not while the service is unhealthy.
-- [ ] The guide and the runbook are enough to restore without further questions.
-- [ ] The backup workflow passes in CI. ShellCheck, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm test`, `pnpm db:types:check` and `pnpm build` pass, and `progress-tracker.md` is updated.
+- [x] The images build. `docker compose up -d --build` starts database, setup, app, worker and backup, and the first full backup and files snapshot are taken without a manual step; the backup service turns healthy.
+- [x] WAL reaches the repositories continuously: a change is archived within about a minute, in both repositories when a bucket is configured.
+- [x] A restore to a point in time brings back exactly that moment: rows written before it are there, rows written after it are not, and a file deleted after it is back.
+- [x] After losing the data, file and backup volumes, the latest state comes back from the bucket alone.
+- [x] The restore check passes on a healthy instance. With a referenced file that is not in the backup it fails, logs `restore_check_failed` and turns the service unhealthy.
+- [x] Without `BACKUP_PASSPHRASE` the deployment does not start and names the variable.
+- [x] The heartbeat is called after a healthy round and not while the service is unhealthy.
+- [x] The guide and the runbook are enough to restore without further questions.
+- [x] The backup workflow passes in CI. ShellCheck, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm test`, `pnpm db:types:check` and `pnpm build` pass, and `progress-tracker.md` is updated.
+
+## Implementation notes (2026-11-30)
+- **An entry point instead of a wrapper around pgBackRest.** pgBackRest refuses an `archive_command` that does not call `pgbackrest` itself (error 068). So the database starts through `covibes-backup database`, which exports the settings before the image's own entry point, and PostgreSQL's archive and restore commands call `pgbackrest` directly.
+- **An init process for the database.** With asynchronous archiving, pgBackRest's background process detaches. In the container PostgreSQL was process 1, adopted it, and took its exit for a crashed child: it restarted every connection. `init: true` lets the init process adopt it.
+- **pgBackRest runs as root only for `restore`.** The restore command therefore asks for the repository's backups as `postgres`. restic restores the files as root and hands them to the owner of the files volume (the app's user on a new volume).
+- **Recovery reads from one repository.** A restore writes the `restore_command` with `--repo`, so WAL comes from the repository the backup came from, e.g. from the bucket alone after the local backups were lost. The restore check does the same for each repository and turns archiving off in its copy.
+- **First start without a false alarm.** Archiving fails until pgBackRest's repositories exist. After creating them, the service runs `pgbackrest check`, which archives the waiting segments before the first round.
+- **Commands run by hand report on their terminal.** Events of `docker compose exec backup covibes-backup …` go to that terminal, those of the schedule to the service's log.
+- **Restores take no lock in the files repository,** so a restore drill works with a read-only key of the bucket.
+- **Harmless warning.** During restores pgBackRest warns that a file in the data directory belongs to group `root` ("mapped to current group"); the image's entry point creates it, and the restore maps it to `postgres`.
+- **Verification.**
+  - Locally with Docker 29 and Compose 5.7, the whole deployment and `deploy/test/backup-test.sh --no-offsite` passed. This environment needs its proxy inside image builds, so both images were built from local base images that only add the proxy's certificate; they are not part of the repository.
+  - Starting the S3 test server's image was not allowed in this environment. The bucket part therefore ran only in CI, where the whole script passed on the first run: backups, snapshots and the restore check in both repositories, and the restore after losing every volume came from the bucket alone.
+  - CI (all seven checks), Lint (with the new ShellCheck job) and the Backup workflow pass on the branch. `pnpm lint`, `pnpm typecheck` and `pnpm format:check` pass locally. The change touches no application code, so tests, database types and builds ran in CI.

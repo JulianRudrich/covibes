@@ -37,7 +37,7 @@ The owner authorized parallel implementation on 2026-11-17 and restored the Covi
 | 54 | Evaluation fixtures for grounding, dissent, tools, cost/time | After agent contracts; distinguish fixtures from live evaluation |
 | 55 | Entirely new product design | Closed by owner on 2026-11-24; prototype archived |
 | 56 | Studio styling for the project search, the board overview, edge labels and the own avatar | Completed on main |
-| 35a | Backups with point-in-time recovery, offsite copy, weekly restore check | In progress, branch `spec/35a-backups` |
+| 35a | Backups with point-in-time recovery, offsite copy, weekly restore check | Completed on main |
 | 35b | Monitoring of the running instance and the runbook | After 35a |
 | 35c | Staging next to production | After 35a |
 | 35d | Own domain, mail sender, legal notice and privacy policy | Source part possible; texts and facts from the owner |

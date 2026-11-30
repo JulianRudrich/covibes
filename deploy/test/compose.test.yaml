@@ -1,0 +1,53 @@
+# Test only, used by deploy/test/backup-test.sh (spec 35a): a receiver for the backup heartbeat and,
+# in the profile `offsite`, a local S3 server over TLS that stands in for the bucket off the server.
+services:
+  heartbeat:
+    image: covibes:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    user: node
+    command:
+      - node
+      - -e
+      - "require('node:http').createServer((req, res) => { console.log('heartbeat', req.url); res.end('ok'); }).listen(8080)"
+    healthcheck:
+      disable: true
+
+  s3:
+    # VersityGW (Apache-2.0) serves a folder as S3; metadata lies in a sidecar folder, so the file
+    # system needs no extended attributes.
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    profiles: ['offsite']
+    environment:
+      ROOT_ACCESS_KEY_ID: ${BACKUP_S3_KEY:-}
+      ROOT_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET:-}
+      VGW_CERT: /certs/s3.crt
+      VGW_KEY: /certs/s3.key
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      VGW_META_SIDECAR: /meta
+    volumes:
+      - ${BACKUP_TEST_DIR:?}/certs:/certs:ro
+      - ${BACKUP_TEST_DIR:?}/s3/data:/data
+      - ${BACKUP_TEST_DIR:?}/s3/meta:/meta
+
+  db:
+    depends_on:
+      s3:
+        condition: service_started
+        required: false
+    volumes:
+      - ${BACKUP_TEST_DIR:?}/certs/ca.crt:/run/backup-test/ca.crt:ro
+
+  backup:
+    depends_on:
+      s3:
+        condition: service_started
+        required: false
+    volumes:
+      - ${BACKUP_TEST_DIR:?}/certs/ca.crt:/run/backup-test/ca.crt:ro
+
+  restore:
+    volumes:
+      - ${BACKUP_TEST_DIR:?}/certs/ca.crt:/run/backup-test/ca.crt:ro

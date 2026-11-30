@@ -1,8 +1,8 @@
 name: Lint
 
-# Quick checks next to CI: the workflows, the spelling and the links between the repository's
-# files. Once a week the links to other sites are checked as well, since they can break without
-# any change here.
+# Quick checks next to CI: the workflows, the shell scripts, the spelling and the links between the
+# repository's files. Once a week the links to other sites are checked as well, since they can
+# break without any change here.
 on:
   pull_request:
   push:
@@ -35,6 +35,18 @@ jobs:
       - name: zizmor
         # Security problems in the workflows, with zizmor's default rules.
         run: pipx run zizmor==1.32.0 --offline --format=github .github
+
+  scripts:
+    name: Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        # The backup script of spec 35a and its test.
+        run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck deploy/postgres/covibes-backup deploy/test/backup-test.sh
 
   spelling:
     name: Spelling

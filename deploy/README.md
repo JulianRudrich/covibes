@@ -10,8 +10,10 @@ This guide covers running a private Covibes instance on your own server (spec 02
 | `setup` | Runs once before every start: creates the database roles or updates their passwords and applies new migrations. Only this service knows the superuser password. |
 | `app` | Covibes: web app, API and WebSockets on **one** port (default `127.0.0.1:3000`). |
 | `worker` | Agent runs: takes jobs from the queue, calls Claude and streams the answers into the chat. It draws on boards through the app, with the shared `INTERNAL_TOKEN`. |
+| `backup` | Backups of database and uploaded files, see [Backups](#backups). It has no port. |
+| `restore` | Restores database and files; only started by hand, see [Restoring](#restoring). |
 
-Uploaded files live in the volume `covibes_files-data`, which `app` and `worker` share (`FILES_DIR=/data/files`).
+Uploaded files live in the volume `covibes_files-data`, which `app` and `worker` share (`FILES_DIR=/data/files`). The backups lie in `covibes_backups`; `covibes_pg-run` holds the database's socket for the backup service.
 
 Put a web server with HTTPS in front of it that forwards everything to `127.0.0.1:3000`, including WebSockets.
 
@@ -33,6 +35,7 @@ chmod 600 .env
 Fill in `.env`:
 - `APP_URL`: the public address, exactly as Covibes is opened in the browser, e.g. `https://covibes.example.org` (no trailing `/`)
 - `BETTER_AUTH_SECRET`, `POSTGRES_PASSWORD`, `COVIBES_ADMIN_PASSWORD`, `COVIBES_APP_PASSWORD`, `INTERNAL_TOKEN`: each generated with `openssl rand -hex 32`
+- `BACKUP_PASSPHRASE`: generated the same way; it encrypts the backups. Keep a copy outside the server, e.g. in a password manager: without it no backup can be restored. A bucket for a copy off the server is recommended as well, see [Backups](#backups).
 - `ANTHROPIC_API_KEY`: an API key from the Claude Console for the agents. Other people use this instance, so a personal Claude subscription must not be used here; set a monthly spending limit in the Console.
 - optionally `AI_LIMIT_PROJECT_MONTH_USD` and `AI_LIMIT_USER_DAY_USD`: what one project may cost in a calendar month and one person in a day, as estimated costs in USD. Without them a project stops at 100 and a person at 15; at a limit only the AI pauses. They guard against abuse and do not replace the spending limit in the Console.
 - at least one sign-in method, see the next section
@@ -120,6 +123,8 @@ docker compose up -d --build
 
 `setup` applies new migrations automatically before the new version starts.
 
+Since spec 35a the deployment needs `BACKUP_PASSPHRASE` in `.env` (see [First start](#first-start)); without it `docker compose` refuses to start and names the variable. The first `docker compose up -d --build` with it builds the database image, restarts PostgreSQL with WAL archiving and starts the backup service, which takes the first full backup within minutes.
+
 The security update in spec 39 separates login-link tokens from OAuth states
 (Better Auth 1.7.7 and later). Email login links and GitLab sign-ins started before
 this update cannot finish afterwards: request a new email link or start the
@@ -183,25 +188,100 @@ gap without losing the saved document. A rejected outbox insert is retried in
 memory and is not durable until that insert succeeds.
 
 ## Backups
-Back up, ideally daily via cron, and copy the file to another machine afterwards:
+The backups run on their own (spec 35a); no cron job is needed.
+- `db` hands every change of the database (each WAL segment) to [pgBackRest](https://pgbackrest.org), at least once a minute.
+- `backup` takes a full backup of the database weekly and a differential one daily. It also takes a snapshot of the uploaded files with [restic](https://restic.net) every 15 minutes.
+- Once a week, and once after the first full backup, `backup` checks the backups: it restores the newest backup next to the database, starts it, reads every table, compares the migrations with the live database and checks that every file the copy refers to is in the files backup. Then it verifies both repositories.
+- Everything is encrypted with `BACKUP_PASSPHRASE` and kept for `BACKUP_RETENTION_DAYS` days (14). Any moment in that window can be restored.
+
+The backups lie in the volume `covibes_backups`. That protects against mistakes and broken updates, but not against losing the server. For that, configure a bucket.
+
+### A copy off the server
+Any S3-compatible object storage works, e.g. AWS S3, Hetzner Object Storage, Backblaze B2 or Cloudflare R2. Create a bucket (Covibes does not create it) and an access key that may read, write, list and delete in it. Then fill in `deploy/.env`:
+
+```bash
+BACKUP_S3_ENDPOINT=s3.eu-central-1.amazonaws.com    # host name, optionally :port, no https://
+BACKUP_S3_REGION=eu-central-1
+BACKUP_S3_BUCKET=covibes-backups
+BACKUP_S3_KEY=…
+BACKUP_S3_SECRET=…
+```
+
+With providers that do not offer a host name per bucket, also set `BACKUP_S3_URI_STYLE=path`. `BACKUP_S3_PATH` (default `/covibes`) is the folder in the bucket. After `docker compose up -d`, every WAL segment, every backup and every snapshot also goes into the bucket, and the weekly check restores from there as well.
+
+A bucket whose certificate is not from a public certificate authority, e.g. a MinIO of your own, needs its authority's certificate in the containers. Mount it into `db`, `backup` and `restore` with a Compose override and set `BACKUP_S3_CA_FILE` to its path in the containers. `deploy/test/compose.test.yaml` shows how.
+
+### Checking the backups
+```bash
+docker compose ps backup                              # healthy or unhealthy
+docker compose exec backup covibes-backup status      # the newest backups, snapshots and checks, and any problems
+docker compose logs backup                            # one JSON line per event
+```
+
+`backup` turns unhealthy in these cases:
+- the newest database backup in a repository is older than 26 hours
+- the newest files snapshot is older than an hour
+- WAL archiving fails
+- the last check failed
+
+The events are `backup_succeeded`, `backup_failed`, `snapshot_failed`, `archive_failing`, `restore_check_passed`, `restore_check_failed` and `offsite_missing`. Nothing in them is secret.
+
+For a monitor that raises the alarm when the backups stop, set `BACKUP_HEARTBEAT_URL`, e.g. to a [healthchecks.io](https://healthchecks.io) check or an Uptime Kuma push monitor. `backup` calls it after every healthy round, i.e. every 15 minutes. Give the monitor a grace period of an hour.
+
+By hand, in the running service:
+
+```bash
+docker compose exec backup covibes-backup backup full     # or diff
+docker compose exec backup covibes-backup snapshot
+docker compose exec backup covibes-backup check
+docker compose exec backup covibes-backup pgbackrest info
+docker compose exec backup covibes-backup restic local snapshots   # or offsite
+```
+
+### Restoring
+A restore always covers the whole instance: the database and the uploaded files. Files are only added, never deleted. The database must be stopped first:
+
+```bash
+docker compose stop app worker backup db
+docker compose run --rm restore latest                       # the newest state
+docker compose run --rm restore '2026-11-30 14:05:00+01'     # or a moment, with its time zone
+docker compose up -d
+```
+
+After `up`, the database replays the archived changes up to the target and then opens. `backup` takes a new full backup into every repository. Look at `docker compose logs db` if Covibes does not come up:
+- *recovery ended before configured recovery target was reached*: the moment lies after the newest archived change. Restore again with an earlier time or with `latest`.
+- A moment older than `BACKUP_RETENTION_DAYS` cannot be reached.
+
+**On a new server**, when the old one is lost (this needs the bucket):
+1. Copy the repository and the old `deploy/.env`. It must have the same `BACKUP_PASSPHRASE` and `BACKUP_S3_*`. If `.env` is lost with the server, write it anew with the passphrase from its safe place.
+2. Run:
+   ```bash
+   docker compose build
+   docker compose run --rm restore latest
+   docker compose up -d
+   ```
+   The restore reads from the bucket because the local backups are missing; `--from offsite` forces that.
+
+Covibes is then in the state of the last archived change, at most about a minute before the loss. Files uploaded in the last 15 minutes before the loss can be missing.
+
+### Exporting the database
+For moving to another PostgreSQL, e.g. a managed database, an export with `pg_dump` remains possible. It is not a backup:
 
 ```bash
 docker compose exec -T db pg_dump -U postgres -Fc covibes > covibes-$(date +%F).dump
 ```
 
-The uploaded files are not in the database dump; back up the volume as well:
+### Changing the passphrase
+Existing backups stay encrypted with the passphrase they were made with. If it has to change, e.g. because it leaked, start new repositories:
+1. `docker compose stop backup`.
+2. Move the old local backups aside:
+   ```bash
+   docker compose run --rm --entrypoint sh restore -c 'mkdir /backups/old && mv /backups/database /backups/files /backups/old/ && rm -rf /backups/state'
+   ```
+3. Set the new `BACKUP_PASSPHRASE`. With a bucket, set a new `BACKUP_S3_PATH` as well, e.g. `/covibes-2`.
+4. `docker compose up -d`.
 
-```bash
-docker run --rm -v covibes_files-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/covibes-files-$(date +%F).tar.gz -C /data .
-```
-
-Restore (replaces all data):
-
-```bash
-docker compose stop app
-docker compose exec -T db pg_restore -U postgres -d covibes --clean --if-exists < covibes-2026-09-28.dump
-docker compose up -d
-```
+The old backups can only be read with the old passphrase. Keep it until they are older than the retention, then delete `/backups/old` and the old folder in the bucket.
 
 ## Troubleshooting
 - **Overview:** `docker compose ps`; logs with `docker compose logs -f app` or `docker compose logs setup`
@@ -210,10 +290,13 @@ docker compose up -d
 - **`setup` fails with a password error:** `POSTGRES_PASSWORD` only takes effect on the very first start of the volume. Do not change it afterwards, or change the password inside PostgreSQL as well.
 - **The canvas stays empty or keeps reconnecting:** the web server does not forward WebSockets, or the domain does not match `APP_URL` exactly.
 - **The login mail does not arrive:** check the `app` log, the sender (`MAIL_FROM`) and the spam folder.
+- **`backup` is unhealthy:** `docker compose exec backup covibes-backup status` lists the problems under `problems`; `docker compose logs backup` shows the events. The runbook (`context/runbook.md`) has the next steps.
+- **The database log repeats `archive command failed`:** the backups cannot take WAL. On a first start this lasts only until `backup` has prepared the repositories. Otherwise check the backup volume's free space and, with a bucket, its reachability and access key. PostgreSQL keeps the WAL up to 4 GiB meanwhile, then pgBackRest drops it and the next full backup closes the gap.
 - **The log warns that the client IP could not be determined:** Covibes is reached without the web server in front, e.g. directly on `127.0.0.1:3000` for a test. The sign-in rate limit then counts all visitors together. Behind the web server from "Web server in front" the warning disappears.
 
 ## Security
-- `.env` holds all secrets: readable only by the operator (`chmod 600`), never committed.
+- `.env` holds all secrets: readable only by the operator (`chmod 600`), never committed. Keep `BACKUP_PASSPHRASE` outside the server as well.
+- The backups are encrypted before they leave PostgreSQL's container or the backup service, also for the bucket.
 - Database and app are only reachable on the server itself; from outside only through the web server with HTTPS.
 - In production Covibes sets security headers and secure cookies.
 

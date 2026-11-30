@@ -388,12 +388,13 @@ Claude brings web search and web fetch as tools. Providers added later get equiv
   Login mails show up in a development mailbox in the app (`/dev/mails`). Nothing is sent.
 - **Checks:** lint, types, formatting, tests and the build run locally before every merge. Once the repository is published, the GitHub Actions workflow in `.github/workflows/ci.yml` runs them as CI. The database tests run against the same embedded PostgreSQL.
 - **Self-hosted instance (spec 02b):** one Docker image that serves web app, API and WebSockets on a single port, plus PostgreSQL 18 via Compose. A web server with HTTPS sits in front of it.
+- **Backups (spec 35a):** PostgreSQL runs from an image with pgBackRest and restic (`deploy/postgres/`). It archives every WAL segment, and a `backup` service takes the base backups, snapshots the uploaded files and restores a backup every week to check it. Everything is encrypted, kept locally and optionally in an S3-compatible bucket, and can be restored to any moment of the retention (14 days).
 - **Public launch (at the end, spec 35):** the owner decides where Covibes runs. Needed:
   - a web server as reverse proxy, with TLS
   - the server as a Node process or container
   - PostgreSQL 18
   - file storage, SMTP delivery and monitoring
-  - backups with point-in-time recovery, `staging` and `production`
+  - backups with point-in-time recovery (spec 35a), `staging` and `production`
 - **Database connection:** Graphile Worker needs `LISTEN/NOTIFY`. It therefore connects directly to Postgres, never through a transaction pooler.
 
 ### Security

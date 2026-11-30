@@ -1,0 +1,43 @@
+name: Backup
+
+# The backups of spec 35a end to end (deploy/test/backup-test.sh): the whole deployment, a restore
+# to a point in time, the restore check, the heartbeat and a restore from a local S3 server alone.
+# Runs when the deployment, the images or the migrations change, and weekly for new base images.
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'packages/db/migrations/**'
+      - '.github/workflows/backup.yml'
+  push:
+    branches: [main, 'spec/**']
+    paths:
+      - 'deploy/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'packages/db/migrations/**'
+      - '.github/workflows/backup.yml'
+  schedule:
+    - cron: '23 5 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  restore:
+    name: Backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Back up, restore and check
+        run: deploy/test/backup-test.sh

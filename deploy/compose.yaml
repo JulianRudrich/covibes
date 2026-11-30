@@ -1,4 +1,5 @@
-# Covibes with PostgreSQL (spec 02b). Settings come from deploy/.env, see .env.example and README.md.
+# Covibes with PostgreSQL (spec 02b) and its backups (spec 35a). Settings come from deploy/.env, see
+# .env.example and README.md.
 #   docker compose up -d --build
 name: covibes
 
@@ -8,19 +9,98 @@ x-image: &image
     context: ..
     dockerfile: Dockerfile
 
+# PostgreSQL 18 with pgBackRest and restic (spec 35a), for the database, its backups and restores.
+x-database-image: &database-image
+  image: covibes-postgres:latest
+  build:
+    context: postgres
+
+# The settings of the backups; database, backup and restore read the same ones.
+x-backup-environment: &backup-environment
+  BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?Set BACKUP_PASSPHRASE in deploy/.env}
+  BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+  BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+  BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+  BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  BACKUP_S3_KEY: ${BACKUP_S3_KEY:-}
+  BACKUP_S3_SECRET: ${BACKUP_S3_SECRET:-}
+  BACKUP_S3_PATH: ${BACKUP_S3_PATH:-/covibes}
+  BACKUP_S3_URI_STYLE: ${BACKUP_S3_URI_STYLE:-host}
+  BACKUP_S3_CA_FILE: ${BACKUP_S3_CA_FILE:-}
+  BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+
 services:
   db:
-    image: postgres:18
+    <<: *database-image
     restart: unless-stopped
+    # pgBackRest's background archiver must not become a child of PostgreSQL.
+    init: true
+    entrypoint: ['covibes-backup', 'database']
+    # Every WAL segment goes to the backups, at least once a minute (spec 35a).
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=covibes archive-push %p
+      - -c
+      - archive_timeout=60
     environment:
+      <<: *backup-environment
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
     volumes:
       - db-data:/var/lib/postgresql
+      - pg-run:/var/run/postgresql
+      - backups:/backups
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
       interval: 5s
       timeout: 5s
       retries: 30
+
+  # The schedule of the backups (spec 35a): base backups, files snapshots and the weekly restore
+  # check. It reads the database's files and the uploads, and writes only to the backup volume.
+  backup:
+    <<: *database-image
+    command: ['covibes-backup', 'run']
+    user: postgres
+    # A stable name, so restic recognizes its own stale locks after a restart.
+    hostname: backup
+    init: true
+    restart: unless-stopped
+    environment: *backup-environment
+    volumes:
+      - db-data:/var/lib/postgresql:ro
+      - pg-run:/var/run/postgresql
+      - backups:/backups
+      - files-data:/data/files:ro
+    healthcheck:
+      test: ['CMD', 'covibes-backup', 'health']
+      interval: 5m
+      timeout: 1m
+      # The first full backup has to be taken before the service can be healthy.
+      start_period: 1h
+      start_interval: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Restores database and files (spec 35a); only started by hand, see README.md:
+  #   docker compose run --rm restore latest
+  restore:
+    <<: *database-image
+    profiles: ['restore']
+    entrypoint: ['covibes-backup', 'restore']
+    command: ['--help']
+    restart: 'no'
+    healthcheck:
+      disable: true
+    environment: *backup-environment
+    volumes:
+      - db-data:/var/lib/postgresql
+      - pg-run:/var/run/postgresql
+      - backups:/backups
+      - files-data:/data/files
 
   # Runs once before every start: roles, database, migrations. Only it knows the superuser password.
   setup:
@@ -105,3 +185,7 @@ services:
 volumes:
   db-data:
   files-data:
+  # pgBackRest's and restic's local repositories and the schedule's state (spec 35a).
+  backups:
+  # The database's socket, shared with the backup service.
+  pg-run:

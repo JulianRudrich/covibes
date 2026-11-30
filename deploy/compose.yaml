@@ -1,5 +1,5 @@
-# Covibes with PostgreSQL (spec 02b) and its backups (spec 35a). Settings come from deploy/.env, see
-# .env.example and README.md.
+# Covibes with PostgreSQL (spec 02b), its backups (spec 35a) and its monitor (spec 35b). Settings
+# come from deploy/.env, see .env.example and README.md.
 #   docker compose up -d --build
 name: covibes
 
@@ -182,6 +182,34 @@ services:
       app:
         condition: service_healthy
 
+  # Tells the operator what goes wrong (spec 35b): readiness, AI calls, jobs, the AI budget, the
+  # backups, disk space and server errors, by mail and through a heartbeat. It depends on nothing,
+  # so it still reports when everything else is down.
+  monitor:
+    <<: *image
+    command: ['node', 'dist/monitor.js', 'run']
+    restart: unless-stopped
+    environment:
+      APP_URL: ${APP_URL}
+      DATABASE_ADMIN_URL: postgres://covibes_admin:${COVIBES_ADMIN_PASSWORD}@db:5432/covibes
+      MONITOR_READY_URL: http://app:3000/ready
+      OPERATOR_EMAIL: ${OPERATOR_EMAIL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MONITOR_HEARTBEAT_URL: ${MONITOR_HEARTBEAT_URL:-}
+    volumes:
+      - monitor-data:/var/lib/covibes-monitor
+      # Read-only: the backup service's health and the free space of each volume's disk.
+      - backups:/backups:ro
+      - files-data:/data/files:ro
+      - db-data:/var/lib/postgresql:ro
+    healthcheck:
+      test: ['CMD', 'node', 'dist/monitor.js', 'health']
+      interval: 1m
+      timeout: 10s
+      start_period: 2m
+      start_interval: 10s
+
 volumes:
   db-data:
   files-data:
@@ -189,3 +217,5 @@ volumes:
   backups:
   # The database's socket, shared with the backup service.
   pg-run:
+  # The monitor's open alerts and what it has reported (spec 35b).
+  monitor-data:

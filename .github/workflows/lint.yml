@@ -45,8 +45,10 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        # The backup script of spec 35a and its test.
-        run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck deploy/postgres/covibes-backup deploy/test/backup-test.sh
+        # The backup script of spec 35a and the end-to-end tests of specs 35a and 35b.
+        run: >-
+          pipx run --spec shellcheck-py==0.11.0.1 shellcheck deploy/postgres/covibes-backup
+          deploy/test/backup-test.sh deploy/test/monitor-test.sh
 
   spelling:
     name: Spelling

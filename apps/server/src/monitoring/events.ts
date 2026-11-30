@@ -6,7 +6,8 @@ import type { BudgetWarning, ErrorItem } from '@server/monitoring/state';
 
 // What the monitor (spec 35b) reads from the database in one read-only transaction: the worker's
 // view of the AI, and the events of a time window: budget warnings (spec 40), the server's error
-// reports, jobs that failed for good and AI runs that failed for good.
+// reports, jobs that failed for good and AI runs that failed for good. Reasons of jobs and runs
+// are put on one line: a validation error, for one, spans many.
 
 /** More rows of one kind than this in a window are summed up as dropped. */
 const ROWS_PER_KIND = 50;
@@ -54,7 +55,8 @@ export async function readDatabase(
         order by last_at desc
         limit ${ROWS_PER_KIND}`.execute(trx);
       const jobs = await sql<{ task: string; reason: string; count: number; total: number }>`
-        select task_identifier as task, left(split_part(last_error, E'\n', 1), 300) as reason,
+        select task_identifier as task,
+          left(btrim(regexp_replace(last_error, '\\s+', ' ', 'g')), 300) as reason,
           count(*)::integer as count, count(*) over ()::integer as total
         from graphile_worker.jobs
         where attempts >= max_attempts and last_error is not null
@@ -63,7 +65,8 @@ export async function readDatabase(
         order by count desc
         limit ${ROWS_PER_KIND}`.execute(trx);
       const runs = await sql<{ reason: string; count: number; total: number }>`
-        select left(split_part(coalesce(error, 'no reason recorded'), E'\n', 1), 300) as reason,
+        select left(btrim(regexp_replace(coalesce(error, 'no reason recorded'), '\\s+', ' ', 'g')), 300)
+            as reason,
           count(*)::integer as count, count(*) over ()::integer as total
         from public.ai_runs
         where status = 'error' and finished_at > ${window.from} and finished_at <= ${window.to}

@@ -59,13 +59,13 @@ describe('events of the monitor (spec 35b)', () => {
     // As the worker leaves a job whose last attempt failed.
     await pool.query(
       `update graphile_worker._private_jobs
-       set attempts = 1, last_error = E'Invalid payload\\n    at parse (file.js:1:1)'
+       set attempts = 1, last_error = E'[\\n  {\\n    "message": "Invalid input"\\n  }\\n]'
        where id = $1`,
       [job.rows[0]?.id],
     );
     await pool.query(
       `insert into ai_runs (project_id, agent_key, status, error, finished_at)
-       values ($1, 'moderator', 'error', E'AI access is temporarily unavailable\\ndetails', now() - interval '5 minutes'),
+       values ($1, 'moderator', 'error', E'AI access is temporarily\\nunavailable', now() - interval '5 minutes'),
               ($1, 'critic', 'error', 'AI access is temporarily unavailable', now() - interval '5 minutes'),
               ($1, 'critic', 'done', null, now() - interval '5 minutes')`,
       [projectId],
@@ -79,7 +79,7 @@ describe('events of the monitor (spec 35b)', () => {
     ]);
     expect(reading.errors).toMatchObject([
       { kind: 'server', title: 'TypeError: boom (GET /api/x)', count: 3 },
-      { kind: 'job', title: 'notification_mail: Invalid payload', count: 1 },
+      { kind: 'job', title: 'notification_mail: [ { "message": "Invalid input" } ]', count: 1 },
       { kind: 'run', title: 'AI access is temporarily unavailable', count: 2 },
     ]);
     expect(reading.dropped).toBe(0);

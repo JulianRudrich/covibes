@@ -36,8 +36,10 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/dist ./dist
 COPY --from=build /repo/apps/web/dist ./web
 COPY --from=build /repo/packages/db/migrations ./migrations
-# Uploaded files (spec 20a); mount a volume here that the app and the worker share.
-RUN mkdir -p /data/files && chown node:node /data/files
+# Uploaded files (spec 20a); mount a volume here that the app and the worker share. The monitor
+# keeps its state in the second folder (spec 35b).
+RUN mkdir -p /data/files /var/lib/covibes-monitor \
+  && chown node:node /data/files /var/lib/covibes-monitor
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

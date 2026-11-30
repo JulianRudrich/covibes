@@ -1,5 +1,6 @@
-# Test only, used by deploy/test/backup-test.sh (spec 35a): a receiver for the backup heartbeat and,
-# in the profile `offsite`, a local S3 server over TLS that stands in for the bucket off the server.
+# Test only, used by deploy/test/backup-test.sh (spec 35a) and deploy/test/monitor-test.sh (spec 35b):
+# a receiver for the heartbeats, a mail sink, a monitor with short rounds and, in the profile
+# `offsite`, a local S3 server over TLS that stands in for the bucket off the server.
 services:
   heartbeat:
     image: covibes:latest
@@ -13,6 +14,60 @@ services:
       - "require('node:http').createServer((req, res) => { console.log('heartbeat', req.url); res.end('ok'); }).listen(8080)"
     healthcheck:
       disable: true
+
+  # Accepts every mail and prints it as one JSON line, with quoted-printable line breaks and header
+  # folding undone, so the test can search it.
+  mail:
+    image: covibes:latest
+    user: node
+    command:
+      - node
+      - -e
+      - |
+        require('node:net')
+          .createServer((socket) => {
+            let buffer = '';
+            let message = null;
+            socket.write('220 mail-sink ESMTP\r\n');
+            socket.on('data', (chunk) => {
+              buffer += chunk.toString('latin1');
+              let end;
+              while ((end = buffer.indexOf('\r\n')) >= 0) {
+                const line = buffer.slice(0, end);
+                buffer = buffer.slice(end + 2);
+                if (message !== null) {
+                  if (line !== '.') {
+                    message.push(line.startsWith('..') ? line.slice(1) : line);
+                    continue;
+                  }
+                  const text = message
+                    .join('\r\n')
+                    .replace(/=\r\n/g, '')
+                    .replace(/\r\n[ \t]+/g, ' ')
+                    .replace(/=([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+                  console.log('mail ' + JSON.stringify(text));
+                  message = null;
+                  socket.write('250 queued\r\n');
+                } else if (/^data/i.test(line)) {
+                  message = [];
+                  socket.write('354 end with a dot\r\n');
+                } else if (/^quit/i.test(line)) {
+                  socket.end('221 bye\r\n');
+                } else {
+                  socket.write('250 ok\r\n');
+                }
+              }
+            });
+            socket.on('error', () => {});
+          })
+          .listen(2525);
+    healthcheck:
+      disable: true
+
+  # Rounds every five seconds instead of every minute, so alerts open within the test.
+  monitor:
+    environment:
+      MONITOR_INTERVAL_SECONDS: 5
 
   s3:
     # VersityGW (Apache-2.0) serves a folder as S3; metadata lies in a sidecar folder, so the file

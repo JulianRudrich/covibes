@@ -12,8 +12,10 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # Every setting comes from the environment (covibes-backup maps it), so the packaged example
-# configuration must not add anything.
+# configuration must not add anything. The monitor (spec 35b) reads the backup service's health
+# below /backups; the repositories inside keep their own private modes.
 RUN printf '# Settings come from the environment, see covibes-backup.\n' > /etc/pgbackrest.conf \
-  && install -d -o postgres -g postgres -m 750 /backups /var/spool/pgbackrest
+  && install -d -o postgres -g postgres -m 755 /backups \
+  && install -d -o postgres -g postgres -m 750 /var/spool/pgbackrest
 
 COPY --chmod=755 covibes-backup /usr/local/bin/covibes-backup

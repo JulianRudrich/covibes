@@ -11,6 +11,8 @@ readonly BACKUP_ROOT=/backups
 readonly STATE_DIR=$BACKUP_ROOT/state
 readonly STATE_FILE=$STATE_DIR/state.json
 readonly LOCK_FILE=$STATE_DIR/lock
+# Read by the monitor (spec 35b) as another user.
+readonly HEALTH_FILE=$STATE_DIR/health.json
 readonly SOCKET_DIR=/var/run/postgresql
 readonly FILES_DIR=/data/files
 readonly DATA_DIR=${PGDATA:-/var/lib/postgresql/18/docker}
@@ -169,7 +171,7 @@ state_set() {
   local filter=$1 tmp
   shift
   if ((EUID == 0)); then
-    install -d -o postgres -g postgres -m 750 "$STATE_DIR"
+    install -d -o postgres -g postgres -m 755 "$STATE_DIR"
   else
     mkdir -p "$STATE_DIR"
   fi
@@ -178,6 +180,17 @@ state_set() {
   jq "$@" "$filter" "$STATE_FILE" >"$tmp"
   mv "$tmp" "$STATE_FILE"
   if ((EUID == 0)); then chown postgres:postgres "$STATE_FILE"; fi
+}
+
+# The health as the monitor (spec 35b) reads it: the time and one problem per line.
+write_health() {
+  local problems=$1 tmp
+  mkdir -p "$STATE_DIR"
+  tmp=$(mktemp "$STATE_DIR/.health.XXXXXX")
+  jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg problems "$problems" \
+    '{at: $at, problems: ($problems | split("\n") | map(select(length > 0)))}' >"$tmp"
+  chmod 644 "$tmp"
+  mv "$tmp" "$HEALTH_FILE"
 }
 
 request_full_backup() {
@@ -326,6 +339,7 @@ round() {
   state_set ".round = {at: $(now)}"
   local problems
   problems=$(health_problems)
+  write_health "$problems" || true
   if [[ -z $problems && -n ${BACKUP_HEARTBEAT_URL:-} ]]; then
     curl -fsS -m 10 --retry 2 -o /dev/null "$BACKUP_HEARTBEAT_URL" ||
       log_event heartbeat_failed reason 'the heartbeat URL did not answer'
@@ -517,6 +531,10 @@ health_problems() {
 cmd_run() {
   configure
   trap 'exit 0' TERM INT
+  # The monitor reads the health in the state folder as another user; the repositories keep their
+  # own private modes, and their content is encrypted.
+  mkdir -p "$STATE_DIR"
+  chmod 755 "$BACKUP_ROOT" "$STATE_DIR"
   wait_for_database
   init_repositories
   if ((OFFSITE == 0)); then
@@ -575,6 +593,7 @@ cmd_health() {
   configure
   local problems
   problems=$(health_problems)
+  write_health "$problems" || true
   if [[ -n $problems ]]; then
     printf '%s\n' "$problems"
     return 1

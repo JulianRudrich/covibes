@@ -1,0 +1,48 @@
+name: Monitor
+
+# The monitor of spec 35b end to end (deploy/test/monitor-test.sh): the whole deployment with a
+# mail sink and a heartbeat receiver; alerts, their resolution, budget warnings, errors, a failing
+# mail delivery and unhealthy backups reach the operator. Runs when the deployment, the images, the
+# monitoring or the migrations change, and weekly for new base images.
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'apps/server/src/monitor.ts'
+      - 'apps/server/src/monitoring/**'
+      - 'packages/db/migrations/**'
+      - '.github/workflows/monitor.yml'
+  push:
+    branches: [main, 'spec/**']
+    paths:
+      - 'deploy/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'apps/server/src/monitor.ts'
+      - 'apps/server/src/monitoring/**'
+      - 'packages/db/migrations/**'
+      - '.github/workflows/monitor.yml'
+  schedule:
+    - cron: '47 4 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    name: Alerts reach the operator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the deployment and break it on purpose
+        run: deploy/test/monitor-test.sh

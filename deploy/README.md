@@ -12,8 +12,9 @@ This guide covers running a private Covibes instance on your own server (spec 02
 | `worker` | Agent runs: takes jobs from the queue, calls Claude and streams the answers into the chat. It draws on boards through the app, with the shared `INTERNAL_TOKEN`. |
 | `backup` | Backups of database and uploaded files, see [Backups](#backups). It has no port. |
 | `restore` | Restores database and files; only started by hand, see [Restoring](#restoring). |
+| `monitor` | Tells the operator by mail when something goes wrong, see [Monitoring](#monitoring). It has no port. |
 
-Uploaded files live in the volume `covibes_files-data`, which `app` and `worker` share (`FILES_DIR=/data/files`). The backups lie in `covibes_backups`; `covibes_pg-run` holds the database's socket for the backup service.
+Uploaded files live in the volume `covibes_files-data`, which `app` and `worker` share (`FILES_DIR=/data/files`). The backups lie in `covibes_backups`; `covibes_pg-run` holds the database's socket for the backup service. `covibes_monitor-data` keeps what the monitor has reported.
 
 Put a web server with HTTPS in front of it that forwards everything to `127.0.0.1:3000`, including WebSockets.
 
@@ -36,6 +37,7 @@ Fill in `.env`:
 - `APP_URL`: the public address, exactly as Covibes is opened in the browser, e.g. `https://covibes.example.org` (no trailing `/`)
 - `BETTER_AUTH_SECRET`, `POSTGRES_PASSWORD`, `COVIBES_ADMIN_PASSWORD`, `COVIBES_APP_PASSWORD`, `INTERNAL_TOKEN`: each generated with `openssl rand -hex 32`
 - `BACKUP_PASSPHRASE`: generated the same way; it encrypts the backups. Keep a copy outside the server, e.g. in a password manager: without it no backup can be restored. A bucket for a copy off the server is recommended as well, see [Backups](#backups).
+- `OPERATOR_EMAIL`: who receives the alerts of the monitor, and recommended `MONITOR_HEARTBEAT_URL`, see [Monitoring](#monitoring). Alerts are sent through the SMTP access of the next section.
 - `ANTHROPIC_API_KEY`: an API key from the Claude Console for the agents. Other people use this instance, so a personal Claude subscription must not be used here; set a monthly spending limit in the Console.
 - optionally `AI_LIMIT_PROJECT_MONTH_USD` and `AI_LIMIT_USER_DAY_USD`: what one project may cost in a calendar month and one person in a day, as estimated costs in USD. Without them a project stops at 100 and a person at 15; at a limit only the AI pauses. They guard against abuse and do not replace the spending limit in the Console.
 - at least one sign-in method, see the next section
@@ -124,6 +126,8 @@ docker compose up -d --build
 `setup` applies new migrations automatically before the new version starts.
 
 Since spec 35a the deployment needs `BACKUP_PASSPHRASE` in `.env` (see [First start](#first-start)); without it `docker compose` refuses to start and names the variable. The first `docker compose up -d --build` with it builds the database image, restarts PostgreSQL with WAL archiving and starts the backup service, which takes the first full backup within minutes.
+
+Since spec 35b a `monitor` service runs as well; `setup` adds its table for the server's error reports. It needs no new setting, but set `OPERATOR_EMAIL` and `MONITOR_HEARTBEAT_URL` (see [Monitoring](#monitoring)), otherwise its alerts only reach `docker compose logs monitor`.
 
 The security update in spec 39 separates login-link tokens from OAuth states
 (Better Auth 1.7.7 and later). Email login links and GitLab sign-ins started before
@@ -242,7 +246,7 @@ docker compose exec backup covibes-backup restic local snapshots   # or offsite
 A restore always covers the whole instance: the database and the uploaded files. Files are only added, never deleted. The database must be stopped first:
 
 ```bash
-docker compose stop app worker backup db
+docker compose stop monitor app worker backup db
 docker compose run --rm restore latest                       # the newest state
 docker compose run --rm restore '2026-11-30 14:05:00+01'     # or a moment, with its time zone
 docker compose up -d
@@ -283,6 +287,51 @@ Existing backups stay encrypted with the passphrase they were made with. If it h
 
 The old backups can only be read with the old passphrase. Keep it until they are older than the retention, then delete `/backups/old` and the old folder in the bucket.
 
+## Monitoring
+The `monitor` service checks the instance once a minute (spec 35b) and sends a mail to `OPERATOR_EMAIL` when an alert opens, when it gets worse, once a day while it stays open, and when it resolves. Each mail names the section of the runbook (`context/runbook.md`) that helps.
+
+| Alert | Opens after about | When |
+|---|---|---|
+| `not_ready` (critical) | 3 minutes | `/ready` does not answer, or answers not ready; the mail names the failed checks |
+| `ai_failing` (warning) | 5 minutes | the worker reports that model calls fail |
+| `jobs_waiting` (warning) | 3 minutes | the oldest due job has waited more than 10 minutes |
+| `backups_unhealthy` (critical) | 30 minutes | `backup` reports a problem, or has not reported its health for 30 minutes |
+| `disk_low` (warning, critical below 5 %) | 3 minutes | less than 15 % of the space or of the inodes is free on a volume's disk |
+
+Two kinds of mails need no alert to open:
+- **Budget warning:** sent once, as soon as 80 % of the instance's monthly AI budget is committed (spec 40).
+- **Errors:** at most every 15 minutes, listing API requests that ended in an error 500, jobs that failed for good and AI runs that failed for good.
+
+No alert opens in the first ten minutes after the monitor starts, so starting or updating the deployment sends nothing.
+
+### Settings
+- `OPERATOR_EMAIL`: one address or several, separated by commas. The mails go out through `SMTP_URL` and `MAIL_FROM`, like the login mails. Without them, alerts only appear in `docker compose logs monitor`.
+- `MONITOR_HEARTBEAT_URL` (recommended): called every minute while no alert is open and every alert mail was delivered. Create a check at [healthchecks.io](https://healthchecks.io) or a push monitor in Uptime Kuma with a period of 1 minute and a grace period of 10 minutes. It raises the alarm when the calls stop: the server or Docker is down, an alert is open, or the mails do not get through. It covers the backups too, so `BACKUP_HEARTBEAT_URL` is optional.
+
+Check that alerts reach you:
+
+```bash
+docker compose exec monitor node dist/monitor.js test      # a test mail, and one heartbeat call
+docker compose exec monitor node dist/monitor.js status    # open alerts, and what waits to be sent
+docker compose logs monitor                                # one JSON line per alert
+```
+
+### Watching from outside
+The heartbeat says that the server is alive. Whether people can reach Covibes depends on the domain, the web server and its certificate as well. Set up an HTTP check of `https://<your domain>/ready` in the same outside monitor, e.g. UptimeRobot or Uptime Kuma on another machine: every minute, expecting status 200, with a warning 14 days before the certificate expires.
+
+### Error reports
+The server stores its unexpected errors by kind and hour in the table `error_reports` and deletes them after 30 days. Only the admin role can read it:
+
+```bash
+docker compose exec db psql -U postgres -d covibes -c \
+  "select last_at, count, name, message, place from error_reports order by last_at desc limit 20"
+```
+
+`docker compose logs app` shows the same errors with their full stack.
+
+### Planned maintenance
+Stop the monitor before you stop other services on purpose, e.g. `docker compose stop monitor app` before work on the server. `docker compose up -d` starts everything again. A restart of the monitor alone loses nothing: open alerts and what it has reported stay in its volume.
+
 ## Troubleshooting
 - **Overview:** `docker compose ps`; logs with `docker compose logs -f app` or `docker compose logs setup`
 - **`Production needs a way to sign in`:** `.env` configures neither SMTP nor GitLab; see "Sign-in".
@@ -290,6 +339,8 @@ The old backups can only be read with the old passphrase. Keep it until they are
 - **`setup` fails with a password error:** `POSTGRES_PASSWORD` only takes effect on the very first start of the volume. Do not change it afterwards, or change the password inside PostgreSQL as well.
 - **The canvas stays empty or keeps reconnecting:** the web server does not forward WebSockets, or the domain does not match `APP_URL` exactly.
 - **The login mail does not arrive:** check the `app` log, the sender (`MAIL_FROM`) and the spam folder.
+- **No alert mails arrive:** `docker compose exec monitor node dist/monitor.js test` shows whether mail and heartbeat work, and `status` shows a failing delivery under `delivery`. Check `OPERATOR_EMAIL`, `SMTP_URL`, `MAIL_FROM` and the spam folder.
+- **`monitor` is unhealthy:** its rounds stopped; `docker compose logs monitor`, then `docker compose restart monitor`.
 - **`backup` is unhealthy:** `docker compose exec backup covibes-backup status` lists the problems under `problems`; `docker compose logs backup` shows the events. The runbook (`context/runbook.md`) has the next steps.
 - **The database log repeats `archive command failed`:** the backups cannot take WAL. On a first start this lasts only until `backup` has prepared the repositories. Otherwise check the backup volume's free space and, with a bucket, its reachability and access key. PostgreSQL keeps the WAL up to 4 GiB meanwhile, then pgBackRest drops it and the next full backup closes the gap.
 - **The log warns that the client IP could not be determined:** Covibes is reached without the web server in front, e.g. directly on `127.0.0.1:3000` for a test. The sign-in rate limit then counts all visitors together. Behind the web server from "Web server in front" the warning disappears.
@@ -298,6 +349,7 @@ The old backups can only be read with the old passphrase. Keep it until they are
 - `.env` holds all secrets: readable only by the operator (`chmod 600`), never committed. Keep `BACKUP_PASSPHRASE` outside the server as well.
 - The backups are encrypted before they leave PostgreSQL's container or the backup service, also for the bucket.
 - Database and app are only reachable on the server itself; from outside only through the web server with HTTPS.
+- The monitor uses the admin role only in read-only transactions and mounts the volumes read-only. Alert mails carry the first lines of error messages, so `OPERATOR_EMAIL` should only name the people who run the instance.
 - In production Covibes sets security headers and secure cookies.
 
 ## AI budget admission and uncertain attempts
@@ -318,8 +370,9 @@ reserved amounts, not a ceiling on the provider invoice. Direct APIs in spec 44 
 stronger token and cost bounds.
 
 The worker emits an `ai_budget_warning` JSON log when spending plus reservations first reaches
-80 percent in a month. `ai_budget_warnings` durably deduplicates the warning across workers.
-Monitor this event in the application's logs. No prompts, secrets or user identifiers are logged.
+80 percent in a month. `ai_budget_warnings` durably deduplicates the warning across workers, and
+the monitor mails it to `OPERATOR_EMAIL` (see [Monitoring](#monitoring)). No prompts, secrets or
+user identifiers are logged.
 
 Caught failures and cancellations preserve the reported partial usage. An abrupt process death
 can leave no durable usage report; without a final result, the unaccounted reservation remains

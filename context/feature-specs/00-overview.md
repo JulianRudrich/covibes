@@ -366,6 +366,13 @@ The owner approved the design "Covibes Studio" on 2026-10-24 (`context/design/st
 - **Design:** small (legal texts, possibly a pricing page)
 - **Done when:** the app runs under its own domain, backups are tested and the legal texts are online.
 
+Planned in five parts on 2026-11-30. The coding agent can finish and verify the first three alone. The last two need the owner's facts and decisions.
+- **35a** backups with point-in-time recovery for the database and the uploaded files, an encrypted copy off the server, and a weekly restore check
+- **35b** monitoring of the running instance: readiness, backups, budget warnings, disk space and errors reach the operator, and the runbook covers the incidents
+- **35c** `staging` next to `production`: a second instance from the same deployment, marked as such and kept apart
+- **35d** own domain, mail sender with SPF, DKIM and DMARC, and the legal texts. The app shows the operator's legal notice and privacy policy; the texts and the facts in them come from the owner.
+- **35e** hosting, data processing agreements and monetization: the owner's decisions, then the real deployment and its checks
+
 ## M8: Rework
 
 > Decided on 2026-11-16 after the review of the same day (`context/reviews/2026-11-16-product-and-code-review.md`; its findings are named R01 to R18 below). The owner chose a targeted rework: the stack stays (React, React Flow, Yjs with Hocuspocus, PostgreSQL with row-level security, Hono, Graphile Worker, Better Auth), and five areas are rebuilt: sign-in with workspaces, the AI gateway, a connector for own assistants, GitHub, and the product core. The security updates come first. M8 runs before 35 and 34.
@@ -479,7 +486,7 @@ Worked out one by one once 39 to 49 stand; the order follows what the beta shows
   - 02b was pulled forward on 2026-09-28 (self-hosted instance with Docker).
   - 35 comes before 34, at the latest before other users use Covibes.
   - 36 comes before 34, so the acceptance test runs against the final design.
-  - M8 (39 to 49) comes before 35 and 34 (owner decision, 2026-11-16). 39 to 44 build on each other in this order; 45 and 46 can follow in either order; 47, 48 and 49 are independent of each other and of 45 and 46. 50 to 54 follow once the closed beta runs.
+  - M8 (39 to 49) comes before 35 and 34 (owner decision, 2026-11-16). The source parts 35a to 35c run next to the open M8 pull requests (owner's go-ahead, 2026-11-30); the launch itself still waits for M8. 39 to 44 build on each other in this order; 45 and 46 can follow in either order; 47, 48 and 49 are independent of each other and of 45 and 46. 50 to 54 follow once the closed beta runs.
 - Possible in parallel:
   - 02a next to 03
   - 05 next to 06

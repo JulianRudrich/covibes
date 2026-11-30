@@ -23,7 +23,7 @@ The owner authorized parallel implementation on 2026-11-17 and restored the Covi
 | 40 | Atomic budgets and all-attempt accounting | Completed on main, PR 4 |
 | 41 | Idempotent recovery, worker ownership, readiness | Completed on main, PR 6; save status follow-up in PR 15 |
 | 42 | Mail code/link, passkeys, OAuth, account controls, invite-only beta | Completed on main, PR 5 |
-| 43 | Personal/team workspaces, membership, project ownership/deletion | In review, PR 9 |
+| 43 | Personal/team workspaces, membership, project ownership/deletion | Completed on main, PR 9 |
 | 44 | Direct provider APIs, workspace keys, instance fallback, model selection | In review, PR 14 |
 | 45a–c | Scoped MCP connector, permitted writes and local companion | After 42 and stable project contracts |
 | 46 | GitHub App integration and GitLab compatibility | In review, PR 10; real app configuration needed |
@@ -37,7 +37,11 @@ The owner authorized parallel implementation on 2026-11-17 and restored the Covi
 | 54 | Evaluation fixtures for grounding, dissent, tools, cost/time | After agent contracts; distinguish fixtures from live evaluation |
 | 55 | Entirely new product design | Closed by owner on 2026-11-24; prototype archived |
 | 56 | Studio styling for the project search, the board overview, edge labels and the own avatar | Completed on main |
-| 35 | Operations, staging, backups/restore, monitoring and launch configuration | Source can proceed; external launch facts required |
+| 35a | Backups with point-in-time recovery, offsite copy, weekly restore check | In progress, branch `spec/35a-backups` |
+| 35b | Monitoring of the running instance and the runbook | After 35a |
+| 35c | Staging next to production | After 35a |
+| 35d | Own domain, mail sender, legal notice and privacy policy | Source part possible; texts and facts from the owner |
+| 35e | Hosting, data processing agreements, monetization, real deployment | Owner decisions required |
 | 34 | Multi-user end-to-end acceptance | After behavior/design and staging contracts |
 
 Specs 50–54 may be implemented from the authorized product outline before real

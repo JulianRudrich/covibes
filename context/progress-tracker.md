@@ -3,21 +3,22 @@
 ## Current phase
 **Owner direction (2026-11-24):** Continue the remaining functional specs using Covibes Studio. Use real Studio screens for repository media. The Signal Atlas prototype is archived.
 
-**M8 rework (started 2026-11-16): specs 39 to 42 and 47 to 50 are on `main`.** Specs 43, 44, 46 and 53 and two fixes are in review as pull requests. The earlier milestone summaries below remain the history.
+**M8 rework (started 2026-11-16): specs 39 to 43 and 47 to 50 are on `main`.** Specs 44, 46 and 53 and one fix are in review as pull requests. Spec 35a runs next to them. The earlier milestone summaries below remain the history.
 
 **M6 completed (2026-10-10): the result reaches the repository.** Covibes connects GitLab per person and per project, agents read the repository, and everything that changes it is a request that waits for approval: issues from the plan, the plan package as a merge request, merging, and the review of a merge request as a comment. Covibes reads the status of the tasks from the repository and reviews merge requests against the architecture. A real GitLab was not used yet; the development stand-in answered (to be checked with spec 35 at the latest).
 
 **M5 completed (2026-10-03): the result is complete** with the project plan as a shared document, generated and updated by the moderator as suggestions and kept in versions, the roadmap on the canvas with tasks that are assigned to members, the exports of boards and plan, and the package for coding agents with the moderator's suggestions and written-out feature specs. Before it, M4 (collaboration) was completed on 2026-10-02. Next is M7 (polish); the product is built spec by spec.
 
 ## Current goal
-Finish M8: review and integrate specs 43, 44, 46 and 53, then build 45, 51, 52 and 54. The remaining rework precedes launch preparation (35) and acceptance (34).
+Finish M8: review and integrate specs 44, 46 and 53, then build 45, 51, 52 and 54. The remaining rework precedes the launch (35d, 35e) and acceptance (34). The source parts of the launch preparation (35a to 35c) run next to it.
 
 ## In progress
-- In review: spec 43 workspaces (PR #9), 44 AI providers and workspace funding (PR #14), 46 GitHub (PR #10), 53 project memory (PR #13), and the fixes for staged board history (PR #12) and the durable save status in the browser (PR #15).
-- Spec 43 includes workspace, member, invitation and project lifecycle flows in Studio, with verified invitation admission and the account deletion lifecycle wired.
-- Open: specs 45, 51, 52, 54, 35 and 34, coordinated in `execution-plan.md`.
+- **Spec 35a, backups with point-in-time recovery and a tested restore (started 2026-11-30, branch `spec/35a-backups`):** pgBackRest and restic in the Compose deployment, an optional encrypted copy in an S3-compatible bucket, a weekly restore check, restore commands and the runbook.
+- In review: 44 AI providers and workspace funding (PR #14), 46 GitHub (PR #10), 53 project memory (PR #13), and the durable save status in the browser (PR #15). Spec 43 (PR #9) and the staged board history (PR #12) are on `main` since 2026-11-30.
+- Open: specs 45, 51, 52, 54, 35b to 35e and 34, coordinated in `execution-plan.md`.
 
 ## Done
+- [x] **Spec 43, workspaces (2026-11-30, PR #9):** workspace, member, invitation and project lifecycle flows in Studio, with verified invitation admission and the account deletion lifecycle wired. The same day the fix for staged board history (PR #12) joined `main`: board history is staged together with the document save.
 - [x] **Spec 56, Studio polish for search, board overview and arrows (2026-11-27):** the project search opens from a magnifier in the chat header or a row on a phone and shows its results as rows with kind, title and snippet; the history notice is a pill bar; the board overview has the Studio look above the toolbar and stays hidden on a phone; arrow labels sit above their lines; the own avatar shows "You" in full. Focused web tests, lint, type checks and formatting pass locally, the screens were checked in both themes and on a phone; CI covers the remaining suites. See spec 56.
 - [x] **Spec 50, linked decisions (2026-11-25, PR #7):** decisions link to board blocks and plan tasks, an impact list leads to the affected work, and reopening a decision makes its links reviewable without editing the work. The spec's checklist and implementation notes are still to be completed.
 - [x] **Spec 49, loading and layout (2026-11-26, PR #11):** the Studio design stays; routes load in smaller parts, intermediate widths get tablet layouts, and the app serves local metadata and a share preview. The spec's acceptance record is still to be completed.
@@ -446,6 +447,7 @@ Finish M8: review and integrate specs 43, 44, 46 and 53, then build 45, 51, 52 a
 - **Monetization:** the owner plans to sell Covibes once it is open to other users. Open: from when users pay and how (subscription, pricing, payment provider). `project-overview.md` currently says: V1 free, subscription later.
 
 ## Decisions
+- **Launch preparation in parts (2026-11-30):** the owner agreed to the proposed split: the coding agent takes the source parts of spec 35 while the open M8 pull requests continue separately. Spec 35 is planned as 35a (backups and restore), 35b (monitoring and runbook), 35c (staging), 35d (domain, mail and legal texts) and 35e (hosting, data processing agreements, monetization). For 35a the coding agent chose pgBackRest for the database and restic for the uploaded files; the alternatives are in the spec.
 - **Full implementation and new design (2026-11-17, owner):** all remaining specs are authorized in this chat. A designer team researches leading repositories and webapps across current and previous weeks and the previous month, then creates a unique modern design without using the existing Covibes design. This supersedes the one-unit-per-chat rule and the old design handoffs. External credentials, domain, operator/legal facts and live hosting still require real configuration; source implementation does not establish a public launch.
 - **Rework** (2026-11-16, owner): a targeted rework instead of a new start. The stack stays; sign-in with workspaces, the AI gateway, a connector for own assistants, GitHub and the product core are rebuilt, the security updates first (M8, specs 39 to 54). The direction: a hosted web app first, with an optional local companion.
 - **GitHub first** (2026-11-16, owner): GitHub becomes the first Git platform, connected as a GitHub App; GitLab stays as the second one behind the same interface. This replaces "GitLab first, then GitHub" in `project-overview.md`, which spec 46 updates.

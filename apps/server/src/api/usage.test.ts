@@ -152,7 +152,9 @@ describe('GET /api/projects/:projectId/usage/state', () => {
   it('reads the operator aggregate only after authorization and returns coarse instance state', async () => {
     const project = await createProject();
     const stranger = await test.signIn();
-    const readInstance = vi.fn<(at: Date) => Promise<number>>().mockResolvedValue(12345.678);
+    const readInstance = vi
+      .fn<(at: Date, projectId: string) => Promise<number>>()
+      .mockResolvedValue(12345.678);
     const app = new Hono().route(
       '/api/projects/:projectId/usage',
       usageRoutes(
@@ -173,7 +175,7 @@ describe('GET /api/projects/:projectId/usage/state', () => {
     expect(JSON.parse(body) as UsageState).toMatchObject({
       instance: { reached: true, resetsAt: usagePeriods(NOW).monthEnds.toISOString() },
     });
-    expect(readInstance).toHaveBeenCalledExactlyOnceWith(NOW);
+    expect(readInstance).toHaveBeenCalledExactlyOnceWith(NOW, project.projectId);
   });
 
   it('is served by the app with the limits of its environment', async () => {

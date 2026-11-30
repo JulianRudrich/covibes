@@ -1585,6 +1585,93 @@
     "taskMissing": "Diese Aufgabe ist nicht mehr im Plan."
   },
   "github": {
+    "merge": {
+      "title": "Pull Requests",
+      "hint": "Die offenen Pull Requests im Repository. Gemergt wird erst nach Freigabe, und nur der Stand, der beim Vorlegen da war.",
+      "loadFailed": "Die Pull Requests konnten nicht geladen werden. Bitte versuche es noch einmal.",
+      "unreachable": "Das Repository konnte nicht gelesen werden. Vielleicht ist der Zugriff abgelaufen.",
+      "noRepository": "Dieses Projekt hat noch kein Repository. Ein Owner wählt es im Projektmenü unter „Repository …“.",
+      "empty": "Im Repository ist kein Pull Request offen.",
+      "draft": "Entwurf",
+      "conflicts": "Konflikte mit dem Zielbranch",
+      "requested": "wartet auf Freigabe",
+      "merge": "Mergen",
+      "propose": "Vorlegen",
+      "mergeOne": "Pull Request #{{number}} mergen",
+      "proposeOne": "Pull Request #{{number}} zum Mergen vorlegen",
+      "readOnly": "Zum Mergen legen Owner und Editoren vor.",
+      "outcome": {
+        "started": "Wird gemergt. Den Stand siehst du unter „Wartet auf dich“.",
+        "proposed": "Vorgelegt. Der Antrag wartet unter „Wartet auf dich“ auf die Freigabe.",
+        "approveFailed": "Der Antrag ist angelegt, aber die Freigabe hat nicht geklappt. Er wartet unter „Wartet auf dich“.",
+        "taken": "Dafür wartet schon ein Antrag.",
+        "failed": "Das hat nicht geklappt. Bitte versuche es noch einmal."
+      }
+    },
+    "review": {
+      "title": "Review",
+      "hint": "Der Pull Request im Vergleich mit der Architektur, wie Covibes sie jetzt hält.",
+      "kind": "Review",
+      "label": "Review von #{{number}}",
+      "check": "Prüfen",
+      "checkOne": "#{{number}} gegen die Architektur prüfen",
+      "again": "Erneut prüfen",
+      "running": "Review läuft …",
+      "fits": "Passt zur Architektur",
+      "deviates_one": "{{count}} Abweichung von der Architektur",
+      "deviates_other": "{{count}} Abweichungen von der Architektur",
+      "failed": "Das Review hat nicht geklappt.",
+      "older": "Älterer Stand:",
+      "open": "Review von #{{number}} ansehen",
+      "view": "Ansehen",
+      "more_one": "+ {{count}} weitere",
+      "more_other": "+ {{count}} weitere",
+      "card_one": "<b>#{{number}} {{title}}</b> weicht von der Architektur ab: {{count}} Abweichung.",
+      "card_other": "<b>#{{number}} {{title}}</b> weicht von der Architektur ab: {{count}} Abweichungen.",
+      "outcome": {
+        "taken": "Dieser Stand ist schon geprüft oder wird gerade geprüft.",
+        "limit": "Für heute sind die Reviews dieses Projekts aufgebraucht.",
+        "failed": "Das Review konnte nicht gestartet werden. Bitte versuche es noch einmal."
+      },
+      "back": "Alle Pull Requests",
+      "state": "Stand {{sha}}",
+      "auto": "automatisch geprüft",
+      "by": "geprüft auf Wunsch von {{name}}",
+      "issue": "gehört zu Issue #{{number}}",
+      "findings": "Abweichungen",
+      "basis": "Architektur",
+      "file": "Datei",
+      "note": "Das Review hat ein Modell geschrieben. Verglichen wird mit den Entscheidungen, der Architektur und der Feature-Spec der Aufgabe, wie Covibes sie jetzt hält.",
+      "gone": "Dieses Review gibt es nicht mehr: Der Pull Request wurde gemergt oder geschlossen, oder er hat neue Commits bekommen.",
+      "loadFailed": "Das Review konnte nicht geladen werden. Bitte versuche es noch einmal.",
+      "comment": {
+        "post": "Im Repository kommentieren",
+        "propose": "Als Kommentar vorlegen",
+        "hint": "Gepostet wird erst nach Freigabe, mit dem Repository-Konto der Person, die freigibt.",
+        "waiting": "Der Kommentar wartet auf Freigabe.",
+        "running": "Der Kommentar wird gepostet …",
+        "failed": "Der Kommentar konnte nicht gepostet werden. Unter „Wartet auf dich“ lässt er sich wiederholen.",
+        "done": "Im Repository kommentiert",
+        "outcome": {
+          "taken": "Dieses Review wartet schon auf Freigabe oder ist kommentiert.",
+          "approveFailed": "Der Antrag ist angelegt, aber die Freigabe hat nicht geklappt. Er wartet unter „Wartet auf dich“.",
+          "failed": "Das hat nicht geklappt. Bitte versuche es noch einmal."
+        }
+      }
+    },
+    "workspaceMergeRequests": "Pull Requests …",
+    "requests": {
+      "summaryMergeRequest": "<b>Pull Request</b> mit dem Plan-Paket in <repo>{{repository}}</repo> anlegen",
+      "doneMergeRequest": "<b>Pull Request</b> mit dem Plan-Paket in <repo>{{repository}}</repo> angelegt"
+    },
+    "mergeRequest": {
+      "hint": "Als Pull Request nach <repo>{{repository}}</repo>: ein Commit auf einem eigenen Branch. Am Standard-Branch ändert sich nichts, bevor jemand mergt.",
+      "tooLarge": "Das Paket ist zu groß für einen Pull Request.",
+      "last": "Zuletzt angelegt: <mr>Pull Request #{{number}}<icon/></mr>",
+      "readOnly": "Den Pull Request legen Owner und Editoren an.",
+      "create": "Pull Request anlegen",
+      "started": "Der Pull Request wird angelegt. Den Stand siehst du unter „Wartet auf dich“."
+    },
     "repositoryHint": "Verbinde ein GitHub- oder GitLab-Repository mit diesem Projekt.",
     "provider": "Repository-Anbieter",
     "connectText": "Verbinde dein GitHub-Konto und wähle anschließend eine App-Installation und ein Repository.",

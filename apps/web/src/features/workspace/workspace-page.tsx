@@ -594,6 +594,7 @@ function Workspace({ project, user }: { project: ProjectDetails; user: SessionUs
         }}
         repository={{
           projectId: project.id,
+          provider: gitProvider,
           returned: gitReturned,
           githubReturned,
           onReturnSeen: clearGitReturn,
@@ -760,6 +761,7 @@ function Workspace({ project, user }: { project: ProjectDetails; user: SessionUs
             (git?.requests.length ?? 0) > 0 ||
             reviews.length > 0 ? (
               <WaitingForYou
+                gitProvider={gitProvider}
                 git={git}
                 reviews={reviews}
                 onOpenReview={setOpenReview}

@@ -37,6 +37,7 @@ import { formatRelativeTime } from '@web/lib/format';
 import { cn } from '@web/lib/cn';
 
 type WaitingForYouProps = {
+  gitProvider?: 'github' | 'gitlab';
   proposals: readonly Proposal[];
   /** Proposals decided in this session, shown as lines with a check. */
   decided: readonly DecidedProposal[];
@@ -125,6 +126,7 @@ export function WaitingForYou({
   planSuggestions = 0,
   onOpenPlan,
   git,
+  gitProvider,
   reviews = NO_REVIEWS,
   onOpenReview,
 }: WaitingForYouProps) {
@@ -305,6 +307,7 @@ export function WaitingForYou({
           {reviews.map((review) => (
             <li key={review.id} className={CARD}>
               <ReviewCard
+                provider={gitProvider}
                 review={review}
                 onOpen={() => {
                   onOpenReview?.(review.id);

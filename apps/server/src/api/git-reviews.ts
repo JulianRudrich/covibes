@@ -369,6 +369,7 @@ export function addGitReviewRoutes(
     if (!stored) return apiError(c, 'not_found');
     if (stored.row.role === 'viewer') return apiError(c, 'forbidden');
     if (!stored.repository) return apiError(c, 'not_found');
+    const provider = stored.repository.provider;
 
     let found: Awaited<ReturnType<typeof readMergeRequest>>;
     try {
@@ -399,7 +400,7 @@ export function addGitReviewRoutes(
       const reviewId = await withUser(db, who.userId, async (trx) => {
         const started = await sql<{ id: string }>`
           select public.request_git_review(
-            ${who.projectId}, ${merge.number}, ${merge.sha}, ${merge.title || `!${String(merge.number)}`},
+            ${who.projectId}, ${merge.number}, ${merge.sha}, ${merge.title || `${provider === 'github' ? '#' : '!'}${String(merge.number)}`},
             ${merge.url}, ${merge.sourceBranch}, ${merge.author}, ${issue}
           ) as id`.execute(trx);
         return started.rows[0]?.id ?? '';

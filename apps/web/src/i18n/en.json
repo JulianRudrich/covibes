@@ -1585,6 +1585,93 @@
     "taskMissing": "This task is no longer in the plan."
   },
   "github": {
+    "merge": {
+      "title": "Pull requests",
+      "hint": "The open pull requests in the repository. They are only merged after approval, and only as they were when the request was made.",
+      "loadFailed": "The pull requests could not be loaded. Please try again.",
+      "unreachable": "The repository could not be read. Maybe the access has expired.",
+      "noRepository": "This project has no repository yet. An owner picks it in the project menu under “Repository …”.",
+      "empty": "No pull request is open in the repository.",
+      "draft": "Draft",
+      "conflicts": "Conflicts with the target branch",
+      "requested": "waiting for approval",
+      "merge": "Merge",
+      "propose": "Submit",
+      "mergeOne": "Merge pull request #{{number}}",
+      "proposeOne": "Submit pull request #{{number}} for merging",
+      "readOnly": "Owners and editors submit pull requests for merging.",
+      "outcome": {
+        "started": "It is being merged. You can follow the progress under “Waiting for you”.",
+        "proposed": "Submitted. The request is waiting for approval under “Waiting for you”.",
+        "approveFailed": "The request was made, but approving it did not work. It is waiting under “Waiting for you”.",
+        "taken": "A request for this is already waiting.",
+        "failed": "That did not work. Please try again."
+      }
+    },
+    "review": {
+      "title": "Review",
+      "hint": "The pull request compared with the architecture as Covibes holds it now.",
+      "kind": "Review",
+      "label": "Review of #{{number}}",
+      "check": "Review",
+      "checkOne": "Review #{{number}} against the architecture",
+      "again": "Review again",
+      "running": "Reviewing …",
+      "fits": "Fits the architecture",
+      "deviates_one": "{{count}} deviation from the architecture",
+      "deviates_other": "{{count}} deviations from the architecture",
+      "failed": "The review failed.",
+      "older": "Older state:",
+      "open": "View the review of #{{number}}",
+      "view": "View",
+      "more_one": "+ {{count}} more",
+      "more_other": "+ {{count}} more",
+      "card_one": "<b>#{{number}} {{title}}</b> deviates from the architecture: {{count}} deviation.",
+      "card_other": "<b>#{{number}} {{title}}</b> deviates from the architecture: {{count}} deviations.",
+      "outcome": {
+        "taken": "This state was reviewed already or is being reviewed.",
+        "limit": "Today's reviews of this project are used up.",
+        "failed": "The review could not be started. Please try again."
+      },
+      "back": "All pull requests",
+      "state": "State {{sha}}",
+      "auto": "reviewed automatically",
+      "by": "reviewed at the request of {{name}}",
+      "issue": "belongs to issue #{{number}}",
+      "findings": "Deviations",
+      "basis": "Architecture",
+      "file": "File",
+      "note": "A model wrote this review. It compares with the decisions, the architecture and the feature spec of the task as Covibes holds them now.",
+      "gone": "This review is gone: the pull request was merged or closed, or it got new commits.",
+      "loadFailed": "The review could not be loaded. Please try again.",
+      "comment": {
+        "post": "Comment in repository",
+        "propose": "Propose as a comment",
+        "hint": "It is posted only after approval, with the approving person’s repository account.",
+        "waiting": "The comment is waiting for approval.",
+        "running": "Posting the comment …",
+        "failed": "The comment could not be posted. It can be tried again under “Waiting for you”.",
+        "done": "Commented in repository",
+        "outcome": {
+          "taken": "This review is already waiting for approval or has been posted.",
+          "approveFailed": "The request was made, but approving it did not work. It is waiting under “Waiting for you”.",
+          "failed": "That did not work. Please try again."
+        }
+      }
+    },
+    "workspaceMergeRequests": "Pull Requests …",
+    "requests": {
+      "summaryMergeRequest": "Open a <b>pull request</b> with the plan package in <repo>{{repository}}</repo>",
+      "doneMergeRequest": "<b>Pull request</b> with the plan package opened in <repo>{{repository}}</repo>"
+    },
+    "mergeRequest": {
+      "hint": "As a pull request to <repo>{{repository}}</repo>: one commit on a branch of its own. Nothing changes on the default branch before someone merges.",
+      "tooLarge": "The package is too large for a pull request.",
+      "last": "Last opened: <mr>pull request #{{number}}<icon/></mr>",
+      "readOnly": "Owners and editors open the pull request.",
+      "create": "Open pull request",
+      "started": "The pull request is being opened. You can follow the progress under “Waiting for you”."
+    },
     "repositoryHint": "Connect a GitHub or GitLab repository to this project.",
     "provider": "Repository provider",
     "connectText": "Connect your GitHub account, then select an app installation and repository.",

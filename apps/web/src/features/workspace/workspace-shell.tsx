@@ -32,6 +32,7 @@ export type WorkspaceMember = { id: string; name: string; isCurrentUser: boolean
 /** The dialog "Repository" of the project's menu (spec 28a). */
 export type WorkspaceRepository = {
   projectId: string;
+  provider?: 'github' | 'gitlab';
   /** How the way back from GitLab ended; the dialog opens with it once. */
   returned: GitReturn | undefined;
   githubReturned?: GitReturn | undefined;

@@ -110,6 +110,7 @@ export function agentGitRequests({
       .selectFrom('git_connections')
       .select([
         'base_url',
+        'provider',
         'repository_id',
         'repository_path',
         'repository_url',
@@ -258,7 +259,11 @@ export function agentGitRequests({
           {
             kind: 'merge',
             payload: {
-              title: `!${String(found.number)} ${found.title}`.slice(0, 255),
+              title:
+                `${connection.provider === 'github' ? '#' : '!'}${String(found.number)} ${found.title}`.slice(
+                  0,
+                  255,
+                ),
               number: found.number,
               sha: found.sha,
             },

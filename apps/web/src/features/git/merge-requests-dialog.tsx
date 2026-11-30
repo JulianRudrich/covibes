@@ -37,26 +37,30 @@ type ReviewOutcome = { number: number; kind: 'taken' | 'limit' | 'failed' };
  */
 export function MergeRequestsDialog({
   projectId,
+  provider,
   reviewId: initialReviewId = null,
 }: {
   projectId: string;
+  provider?: 'github' | 'gitlab';
   reviewId?: string | null;
 }) {
   const { t } = useTranslation();
   const [reviewId, setReviewId] = useState(initialReviewId);
   const list = useQuery({ ...gitMergeRequestsQuery(projectId), enabled: reviewId === null });
   const data = list.data;
+  const isGithub = (data?.repository?.provider ?? provider) === 'github';
 
   if (reviewId !== null) {
     return (
       <DialogContent
         title={t('git.review.title')}
-        description={t('git.review.hint')}
+        description={t(isGithub ? 'github.review.hint' : 'git.review.hint')}
         className="w-[min(600px,calc(100vw-32px))]"
       >
         <ReviewView
           projectId={projectId}
           reviewId={reviewId}
+          provider={isGithub ? 'github' : 'gitlab'}
           onBack={() => {
             setReviewId(null);
           }}
@@ -72,13 +76,15 @@ export function MergeRequestsDialog({
 
   return (
     <DialogContent
-      title={t('git.merge.title')}
-      description={t('git.merge.hint')}
+      title={t(isGithub ? 'github.merge.title' : 'git.merge.title')}
+      description={t(isGithub ? 'github.merge.hint' : 'git.merge.hint')}
       className="w-[min(600px,calc(100vw-32px))]"
     >
       {!data ? (
         list.isError ? (
-          <FieldError>{t('git.merge.loadFailed')}</FieldError>
+          <FieldError>
+            {t(isGithub ? 'github.merge.loadFailed' : 'git.merge.loadFailed')}
+          </FieldError>
         ) : (
           <p role="status" className="m-0 text-ui text-text-3">
             {t('common.loading')}
@@ -89,7 +95,7 @@ export function MergeRequestsDialog({
       ) : data.mergeRequests === null ? (
         <FieldError>{t('git.merge.unreachable')}</FieldError>
       ) : data.mergeRequests.length === 0 ? (
-        <p className={NOTE}>{t('git.merge.empty')}</p>
+        <p className={NOTE}>{t(isGithub ? 'github.merge.empty' : 'git.merge.empty')}</p>
       ) : (
         <Open
           projectId={projectId}
@@ -125,6 +131,7 @@ function Open({
   const review = useRequestReview(projectId);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [reviewOutcome, setReviewOutcome] = useState<ReviewOutcome | null>(null);
+  const isGithub = list.repository?.provider === 'github';
   const direct = list.canApprove && list.hasAccount;
   const busy = request.isPending || approve.isPending;
 
@@ -197,7 +204,10 @@ function Open({
                   className="inline-flex min-w-0 items-baseline gap-1.5 text-ui leading-snug font-medium text-text underline-offset-2 hover:underline"
                 >
                   {/* The space is for who hears the link: "!7 Login", not "!7Login". */}
-                  <span className="shrink-0 text-text-3 tabular-nums">!{entry.number}</span>{' '}
+                  <span className="shrink-0 text-text-3 tabular-nums">
+                    {isGithub ? '#' : '!'}
+                    {entry.number}
+                  </span>{' '}
                   <span className="min-w-0 [overflow-wrap:anywhere]">{entry.title}</span>
                   <ExternalLink
                     size={11}
@@ -229,7 +239,9 @@ function Open({
                     {reviewed && reviewed.status === 'done' ? (
                       <button
                         type="button"
-                        aria-label={t('git.review.open', { number: entry.number })}
+                        aria-label={t(isGithub ? 'github.review.open' : 'git.review.open', {
+                          number: entry.number,
+                        })}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-xs underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                         onClick={() => {
                           onOpenReview(reviewed.id);
@@ -249,7 +261,9 @@ function Open({
                       <button
                         type="button"
                         disabled={review.isPending}
-                        aria-label={t('git.review.checkOne', { number: entry.number })}
+                        aria-label={t(isGithub ? 'github.review.checkOne' : 'git.review.checkOne', {
+                          number: entry.number,
+                        })}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-xs text-text-2 underline-offset-2 hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:pointer-events-none disabled:opacity-50"
                         onClick={() => {
                           check(entry.number);
@@ -280,9 +294,18 @@ function Open({
                 <Button
                   size="s"
                   disabled={busy}
-                  aria-label={t(direct ? 'git.merge.mergeOne' : 'git.merge.proposeOne', {
-                    number: entry.number,
-                  })}
+                  aria-label={t(
+                    isGithub
+                      ? direct
+                        ? 'github.merge.mergeOne'
+                        : 'github.merge.proposeOne'
+                      : direct
+                        ? 'git.merge.mergeOne'
+                        : 'git.merge.proposeOne',
+                    {
+                      number: entry.number,
+                    },
+                  )}
                   onClick={() => {
                     merge(entry.number);
                   }}
@@ -296,7 +319,9 @@ function Open({
         })}
       </ul>
       {!list.canRequest ? (
-        <p className="m-0 text-small text-text-3">{t('git.merge.readOnly')}</p>
+        <p className="m-0 text-small text-text-3">
+          {t(isGithub ? 'github.merge.readOnly' : 'git.merge.readOnly')}
+        </p>
       ) : list.canApprove && !list.hasAccount ? (
         <p className="m-0 text-small text-text-3">{t('git.issues.accountHint')}</p>
       ) : null}

@@ -105,7 +105,9 @@ function LogEntry({ request }: { request: GitRequest }) {
         {decided ? ` · ${decided}` : null}
         {request.status === 'done' || request.status === 'failed' ? ` · ${t('git.log.via')}` : null}
       </p>
-      {open ? <GitActionList actions={request.actions} /> : null}
+      {open ? (
+        <GitActionList actions={request.actions} provider={request.repository.provider} />
+      ) : null}
       <div>
         <Button
           size="s"

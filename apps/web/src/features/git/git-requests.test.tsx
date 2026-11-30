@@ -82,6 +82,29 @@ describe('Git requests under "Wartet auf dich"', () => {
     return { git, section: screen.getByRole('region', { name: 'Wartet auf dich' }) };
   }
 
+  it('shows GitHub pull requests with GitHub numbering, including older saved titles', () => {
+    const githubRequest = request({
+      kind: 'merge',
+      repository: { path: 'org/app', url: 'https://github.com/org/app', provider: 'github' },
+      actions: [
+        action({
+          kind: 'merge',
+          title: '!7 Login',
+          status: 'done',
+          result: { number: 7, url: 'https://github.com/org/app/pull/7', existed: false },
+        }),
+      ],
+    });
+    const { section } = renderWaiting([githubRequest]);
+    const card = within(section).getByRole('listitem');
+    expect(card).toHaveTextContent('#7 Login');
+    fireEvent.click(within(card).getByRole('button', { name: 'Ansehen' }));
+    expect(within(card).getByRole('link', { name: '#7' })).toHaveAttribute(
+      'href',
+      'https://github.com/org/app/pull/7',
+    );
+  });
+
   it('shows a waiting request as a card that who may approve approves, views and rejects', () => {
     const waiting = request();
     const { git, section } = renderWaiting([waiting]);

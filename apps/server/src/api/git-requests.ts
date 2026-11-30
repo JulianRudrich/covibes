@@ -161,7 +161,11 @@ async function loadRequests(
         id: row.id,
         kind: kind.data,
         status: status.data,
-        repository: { path: row.repository_path, url: row.repository_url },
+        repository: {
+          path: row.repository_path,
+          url: row.repository_url,
+          provider: row.provider === 'github' ? 'github' : 'gitlab',
+        },
         requestedBy: { userId: row.requested_by, name: row.requested_by_name },
         agentKey: row.agent_key,
         decidedBy:
@@ -689,7 +693,11 @@ export function addGitRequestRoutes(
       {
         kind: 'merge',
         payload: {
-          title: `!${String(found.number)} ${found.title}`.slice(0, 255),
+          title:
+            `${stored.repository.provider === 'github' ? '#' : '!'}${String(found.number)} ${found.title}`.slice(
+              0,
+              255,
+            ),
           number: found.number,
           sha: found.sha,
         },

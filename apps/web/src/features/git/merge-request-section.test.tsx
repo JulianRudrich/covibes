@@ -78,6 +78,28 @@ afterEach(() => {
 });
 
 describe('MergeRequestSection', () => {
+  it('names GitHub pull requests and their numbers', async () => {
+    const { section } = renderSection({
+      ...PLAN,
+      repository: {
+        id: 101,
+        path: 'org/app',
+        name: 'app',
+        defaultBranch: 'main',
+        provider: 'github',
+        url: 'https://github.com/org/app',
+      },
+      last: { number: 3, url: 'https://github.com/org/app/pull/3' },
+    });
+    expect(
+      await within(section).findByRole('button', { name: 'Pull Request anlegen' }),
+    ).toBeEnabled();
+    expect(within(section).getByRole('link', { name: 'Pull Request #3' })).toHaveAttribute(
+      'href',
+      'https://github.com/org/app/pull/3',
+    );
+  });
+
   it('says how the package compares with the repository, file by file', async () => {
     const { section } = renderSection(PLAN);
 

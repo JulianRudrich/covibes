@@ -188,7 +188,11 @@ function ProjectMenu({
             }}
           >
             <GitMerge size={15} aria-hidden="true" />
-            {t('workspace.mergeRequests')}
+            {t(
+              repository.provider === 'github'
+                ? 'github.workspaceMergeRequests'
+                : 'workspace.mergeRequests',
+            )}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
@@ -248,6 +252,7 @@ function ProjectMenu({
               // Another review is another view of the dialog.
               key={reviewId ?? 'list'}
               projectId={repository.projectId}
+              provider={repository.provider}
               reviewId={reviewId}
             />
           </Suspense>

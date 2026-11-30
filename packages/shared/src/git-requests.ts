@@ -218,7 +218,7 @@ export type GitRequest = {
   kind: GitRequestKind;
   status: GitRequestStatus;
   /** The repository it was made for. */
-  repository: { path: string; url: string };
+  repository: { path: string; url: string; provider?: 'github' | 'gitlab' };
   requestedBy: GitPerson;
   /** The agent that made it (spec 29e); null for a request of a person. */
   agentKey: string | null;

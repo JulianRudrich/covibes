@@ -53,7 +53,7 @@ export async function runGitSync(
   const { projectId } = payloadSchema.parse(payload);
   const connection = await admin
     .selectFrom('git_connections')
-    .select(['base_url', 'repository_id', 'repository_path'])
+    .select(['base_url', 'provider', 'repository_id', 'repository_path'])
     .where('project_id', '=', projectId)
     .executeTakeFirst();
   if (!connection || connection.repository_id === null) return 'gone';
@@ -158,7 +158,7 @@ export async function runGitSync(
           await sql`
             select private.start_git_review(
               ${projectId}, ${mergeRequest.number}, ${mergeRequest.sha},
-              ${mergeRequest.title || `!${String(mergeRequest.number)}`}, ${mergeRequest.url},
+              ${mergeRequest.title || `${connection.provider === 'github' ? '#' : '!'}${String(mergeRequest.number)}`}, ${mergeRequest.url},
               ${mergeRequest.sourceBranch}, ${mergeRequest.author}, ${issue}, 'auto', null
             )`.execute(admin);
         }

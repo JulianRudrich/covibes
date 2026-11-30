@@ -481,6 +481,11 @@ describe('GitHub through the shared approval and synchronization flows', () => {
     const proposed = await f.ask(`${path}/issues`, owner.cookie, json('POST', { taskIds }));
     expect(proposed.status).toBe(201);
     const { requestId } = (await proposed.json()) as GitRequestCreated;
+    const visibleRequests = await f.ask(`${path}/requests`, owner.cookie);
+    expect(visibleRequests.status).toBe(200);
+    expect(await visibleRequests.json()).toMatchObject({
+      requests: [{ id: requestId, repository: { provider: 'github' } }],
+    });
     const deps = {
       admin: test.db.admin,
       accessOf: f.services.connections.accessOf,

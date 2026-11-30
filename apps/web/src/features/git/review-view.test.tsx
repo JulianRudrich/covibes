@@ -108,6 +108,7 @@ function renderDialog({
   canReview = true,
   access = { canApprove: true, hasAccount: true },
   reviewId,
+  provider,
   answers = {},
 }: {
   mergeRequests?: GitOpenMergeRequest[];
@@ -117,6 +118,7 @@ function renderDialog({
   /** Whether the person approves Git requests, and has a GitLab account for it. */
   access?: Pick<GitRequests, 'canApprove' | 'hasAccount'>;
   reviewId?: string;
+  provider?: 'github' | 'gitlab';
   answers?: Record<string, () => Response>;
 } = {}) {
   const calls: string[] = [];
@@ -142,7 +144,7 @@ function renderDialog({
   render(
     <QueryClientProvider client={queryClient}>
       <Dialog open>
-        <MergeRequestsDialog projectId={PROJECT} reviewId={reviewId} />
+        <MergeRequestsDialog projectId={PROJECT} reviewId={reviewId} provider={provider} />
       </Dialog>
     </QueryClientProvider>,
   );
@@ -157,6 +159,19 @@ afterEach(() => {
 });
 
 describe('the review in the list of merge requests', () => {
+  it('uses the GitHub number and pull-request wording when opening a review directly', async () => {
+    const existing = review({ url: 'https://github.com/verein/vereins-app/pull/7' });
+    const { dialog } = renderDialog({
+      reviews: [existing],
+      reviewId: existing.id,
+      provider: 'github',
+    });
+    expect(await within(dialog).findByRole('article', { name: 'Review von #7' })).toHaveTextContent(
+      '#7',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Alle Pull Requests' })).toBeEnabled();
+  });
+
   it('offers to review a merge request that has no review', async () => {
     const { dialog, calls } = renderDialog({
       answers: {

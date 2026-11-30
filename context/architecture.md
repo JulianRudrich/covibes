@@ -44,7 +44,7 @@ Browser ── React app (static files)
 | Web search and links | a switch of the AI gateway ("this run may search"); behind it Claude's own web search (owner decision, 2026-10-01, spec 20b). Reading a link is an own tool with a guarded fetch | current facts and posted links for the agents |
 | Email | SMTP behind an interface; locally a development mailbox in the app | login links, invitations, notifications |
 | GitLab | an own small client over `fetch` with checked answers (spec 28a; `@gitbeaker/rest` was planned and is not used, since the calls are few and one client serves GitLab and the development stand-in), a webhook per project as an accelerator (spec 30a) | repository, issues, merge requests |
-| Monitoring | set up for the public launch | errors in web and server |
+| Monitoring | a `monitor` service in the deployment (spec 35b): readiness, AI calls, jobs, the AI budget, backups, disk space and the server's errors reach the operator by mail, a heartbeat goes to an outside monitor; errors in the browser follow in spec 57 | alerts to the operator |
 | Exports | `html-to-image` (a board as PNG and SVG), an own Mermaid serializer in `packages/shared`, `pdfmake` (the plan as PDF); all in the browser, loaded on first use (spec 27a). `fflate` packs the package for coding agents on the server (spec 27b) | files of boards and of the plan, the package as a ZIP |
 | Tests | Vitest (also against a real test database), Playwright | logic, permissions, flows |
 
@@ -389,12 +389,13 @@ Claude brings web search and web fetch as tools. Providers added later get equiv
 - **Checks:** lint, types, formatting, tests and the build run locally before every merge. Once the repository is published, the GitHub Actions workflow in `.github/workflows/ci.yml` runs them as CI. The database tests run against the same embedded PostgreSQL.
 - **Self-hosted instance (spec 02b):** one Docker image that serves web app, API and WebSockets on a single port, plus PostgreSQL 18 via Compose. A web server with HTTPS sits in front of it.
 - **Backups (spec 35a):** PostgreSQL runs from an image with pgBackRest and restic (`deploy/postgres/`). It archives every WAL segment, and a `backup` service takes the base backups, snapshots the uploaded files and restores a backup every week to check it. Everything is encrypted, kept locally and optionally in an S3-compatible bucket, and can be restored to any moment of the retention (14 days).
+- **Monitoring (spec 35b):** a `monitor` service from the app image checks the instance every minute: the app's `/ready`, the worker's view of the AI, waiting and failed jobs, budget warnings, the backup service's health, the free space of the volumes and the server's error reports (table `error_reports`, kept 30 days). Alerts go by mail to `OPERATOR_EMAIL` through the instance's SMTP; a heartbeat lets an outside monitor raise the alarm when the server or the mail is gone. The incidents are in `context/runbook.md`.
 - **Public launch (at the end, spec 35):** the owner decides where Covibes runs. Needed:
   - a web server as reverse proxy, with TLS
   - the server as a Node process or container
   - PostgreSQL 18
-  - file storage, SMTP delivery and monitoring
-  - backups with point-in-time recovery (spec 35a), `staging` and `production`
+  - file storage and SMTP delivery
+  - backups with point-in-time recovery (spec 35a), monitoring (spec 35b), `staging` and `production`
 - **Database connection:** Graphile Worker needs `LISTEN/NOTIFY`. It therefore connects directly to Postgres, never through a transaction pooler.
 
 ### Security

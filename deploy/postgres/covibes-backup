@@ -1,0 +1,772 @@
+#!/usr/bin/env bash
+# Backups of a Covibes instance (spec 35a): pgBackRest archives the database's WAL and takes its
+# base backups, restic keeps snapshots of the uploaded files. Both write to the local backup volume
+# and, once configured, to an S3-compatible bucket. Every setting comes from the environment, see
+# deploy/.env.example; deploy/README.md describes the commands.
+set -Eeuo pipefail
+shopt -s inherit_errexit
+
+readonly STANZA=covibes
+readonly BACKUP_ROOT=/backups
+readonly STATE_DIR=$BACKUP_ROOT/state
+readonly STATE_FILE=$STATE_DIR/state.json
+readonly LOCK_FILE=$STATE_DIR/lock
+readonly SOCKET_DIR=/var/run/postgresql
+readonly FILES_DIR=/data/files
+readonly DATA_DIR=${PGDATA:-/var/lib/postgresql/18/docker}
+readonly RESTIC_HOST_NAME=covibes
+readonly CHECK_DIR=/tmp/covibes-check/data
+readonly CHECK_SOCKET=/tmp/covibes-check/socket
+readonly CHECK_PORT=5433
+
+readonly ROUND_SECONDS=900
+readonly FULL_EVERY=$((7 * 86400))
+readonly DIFF_EVERY=86400
+readonly CHECK_EVERY=$((7 * 86400))
+readonly PRUNE_EVERY=86400
+readonly BACKUP_MAX_AGE=$((26 * 3600))
+readonly SNAPSHOT_MAX_AGE=3600
+readonly ROUND_MAX_AGE=$((2 * ROUND_SECONDS + 600))
+# Migrations the live database applied this shortly before a check may be missing from the copy.
+readonly LEDGER_GRACE=600
+
+export TZ=UTC
+
+die() {
+  printf 'covibes-backup: %s\n' "$*" >&2
+  exit 1
+}
+
+now() { date +%s; }
+
+# One JSON line per event, like the server's `ai_budget_warning`. Never pass a secret.
+log_event() {
+  local event=$1
+  shift
+  jq -cn --arg event "$event" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    '$ARGS.positional as $p
+      | {event: $event, at: $at} + ([range(0; $p | length; 2) as $i | {($p[$i]): $p[$i + 1]}] | add // {})' \
+    --args "$@"
+}
+
+# The last line of a tool's output, shortened, for an event's reason.
+last_line() {
+  local line
+  line=$(printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -n 1)
+  printf '%s' "${line:0:300}"
+}
+
+repo_name() {
+  if [[ $1 == 1 ]]; then echo local; else echo offsite; fi
+}
+
+repo_list() {
+  echo 1
+  if ((OFFSITE)); then echo 2; fi
+}
+
+# Maps the BACKUP_* settings to pgBackRest and restic. Runs before every command.
+configure() {
+  [[ -n ${BACKUP_PASSPHRASE:-} ]] || die 'BACKUP_PASSPHRASE is not set, see deploy/.env.example'
+  ((${#BACKUP_PASSPHRASE} >= 20)) || die 'BACKUP_PASSPHRASE needs at least 20 characters'
+  RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-14}
+  [[ $RETENTION_DAYS =~ ^[1-9][0-9]{0,3}$ ]] || die 'BACKUP_RETENTION_DAYS must be a number of days from 1 to 9999'
+
+  export PGBACKREST_STANZA=$STANZA
+  export PGBACKREST_PG1_PATH=$DATA_DIR
+  export PGBACKREST_PG1_SOCKET_PATH=$SOCKET_DIR
+  export PGBACKREST_COMPRESS_TYPE=zst
+  export PGBACKREST_START_FAST=y
+  export PGBACKREST_ARCHIVE_ASYNC=y
+  export PGBACKREST_SPOOL_PATH=/var/spool/pgbackrest
+  # Better a gap in the archive than a database that stops because its disk is full.
+  export PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX=4GiB
+  export PGBACKREST_LOG_LEVEL_CONSOLE=warn
+  export PGBACKREST_LOG_LEVEL_FILE=off
+  export PGBACKREST_REPO1_PATH=$BACKUP_ROOT/database
+  set_repo_options 1
+
+  export RESTIC_PASSWORD=$BACKUP_PASSPHRASE
+  export RESTIC_CACHE_DIR=/tmp/restic-cache
+  RESTIC_LOCAL=$BACKUP_ROOT/files
+
+  OFFSITE=0
+  local any=${BACKUP_S3_ENDPOINT:-}${BACKUP_S3_REGION:-}${BACKUP_S3_BUCKET:-}${BACKUP_S3_KEY:-}${BACKUP_S3_SECRET:-}
+  [[ -n $any ]] || return 0
+  local name
+  for name in BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_KEY BACKUP_S3_SECRET; do
+    [[ -n ${!name:-} ]] || die "$name is not set; a copy in a bucket needs BACKUP_S3_ENDPOINT, BACKUP_S3_REGION, BACKUP_S3_BUCKET, BACKUP_S3_KEY and BACKUP_S3_SECRET"
+  done
+  local endpoint=${BACKUP_S3_ENDPOINT#https://}
+  [[ $endpoint != http://* ]] || die 'BACKUP_S3_ENDPOINT must use HTTPS'
+  endpoint=${endpoint%/}
+  [[ $endpoint =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || die 'BACKUP_S3_ENDPOINT must be a host name, optionally with :port'
+  local host=${endpoint%%:*} port=443
+  [[ $endpoint != *:* ]] || port=${endpoint##*:}
+  local path=${BACKUP_S3_PATH:-/covibes}
+  path=${path%/}
+  [[ -z $path || $path =~ ^/[A-Za-z0-9._/-]+$ ]] || die 'BACKUP_S3_PATH must start with / and contain only letters, digits, . _ - and /'
+  local style=${BACKUP_S3_URI_STYLE:-host}
+  [[ $style == host || $style == path ]] || die 'BACKUP_S3_URI_STYLE must be host or path'
+  OFFSITE=1
+
+  export PGBACKREST_REPO2_TYPE=s3
+  export PGBACKREST_REPO2_PATH=$path/database
+  export PGBACKREST_REPO2_S3_ENDPOINT=$host
+  export PGBACKREST_REPO2_STORAGE_PORT=$port
+  export PGBACKREST_REPO2_S3_REGION=$BACKUP_S3_REGION
+  export PGBACKREST_REPO2_S3_BUCKET=$BACKUP_S3_BUCKET
+  export PGBACKREST_REPO2_S3_KEY=$BACKUP_S3_KEY
+  export PGBACKREST_REPO2_S3_KEY_SECRET=$BACKUP_S3_SECRET
+  export PGBACKREST_REPO2_S3_URI_STYLE=$style
+  set_repo_options 2
+
+  export AWS_ACCESS_KEY_ID=$BACKUP_S3_KEY
+  export AWS_SECRET_ACCESS_KEY=$BACKUP_S3_SECRET
+  export AWS_DEFAULT_REGION=$BACKUP_S3_REGION
+  RESTIC_OFFSITE="s3:https://$host:$port/$BACKUP_S3_BUCKET$path/files"
+  if [[ $style == host ]]; then RESTIC_LOOKUP=dns; else RESTIC_LOOKUP=path; fi
+  if [[ -n ${BACKUP_S3_CA_FILE:-} ]]; then
+    export PGBACKREST_REPO2_STORAGE_CA_FILE=$BACKUP_S3_CA_FILE
+    export RESTIC_CACERT=$BACKUP_S3_CA_FILE
+  fi
+}
+
+set_repo_options() {
+  local repo=$1
+  export "PGBACKREST_REPO${repo}_CIPHER_TYPE=aes-256-cbc"
+  export "PGBACKREST_REPO${repo}_CIPHER_PASS=$BACKUP_PASSPHRASE"
+  export "PGBACKREST_REPO${repo}_RETENTION_FULL_TYPE=time"
+  export "PGBACKREST_REPO${repo}_RETENTION_FULL=$RETENTION_DAYS"
+  export "PGBACKREST_REPO${repo}_BUNDLE=y"
+  export "PGBACKREST_REPO${repo}_BLOCK=y"
+}
+
+restic_for() {
+  local repo=$1
+  shift
+  if [[ $repo == 1 ]]; then
+    RESTIC_REPOSITORY=$RESTIC_LOCAL restic --retry-lock 2m "$@"
+  else
+    RESTIC_REPOSITORY=$RESTIC_OFFSITE restic --retry-lock 2m -o "s3.bucket-lookup=$RESTIC_LOOKUP" "$@"
+  fi
+}
+
+live_sql() {
+  psql -h "$SOCKET_DIR" -U postgres -d "$1" -AtqX -v ON_ERROR_STOP=1 -c "$2"
+}
+
+check_sql() {
+  psql -h "$CHECK_SOCKET" -p "$CHECK_PORT" -U postgres -d "$1" -AtqX -v ON_ERROR_STOP=1 -c "$2"
+}
+
+# State kept between rounds in the backup volume; everything else is read from the repositories.
+state_get() {
+  if [[ -f $STATE_FILE ]]; then jq -r "$1" "$STATE_FILE"; else jq -rn "{} | $1"; fi
+}
+
+state_set() {
+  local filter=$1 tmp
+  shift
+  if ((EUID == 0)); then
+    install -d -o postgres -g postgres -m 750 "$STATE_DIR"
+  else
+    mkdir -p "$STATE_DIR"
+  fi
+  [[ -f $STATE_FILE ]] || echo '{}' >"$STATE_FILE"
+  tmp=$(mktemp "$STATE_DIR/.state.XXXXXX")
+  jq "$@" "$filter" "$STATE_FILE" >"$tmp"
+  mv "$tmp" "$STATE_FILE"
+  if ((EUID == 0)); then chown postgres:postgres "$STATE_FILE"; fi
+}
+
+request_full_backup() {
+  local repo filter=.
+  for repo in $(repo_list); do filter+=" | .fullRequested[\"$repo\"] = true"; done
+  state_set "$filter"
+}
+
+# One command at a time: the schedule and commands run by hand never overlap.
+with_lock() {
+  mkdir -p "$STATE_DIR"
+  exec 9>>"$LOCK_FILE"
+  if ! flock -n 9; then
+    echo 'Waiting for the running backup work to finish …' >&2
+    flock 9
+  fi
+}
+
+wait_for_database() {
+  local waited=0
+  until pg_isready -q -h "$SOCKET_DIR"; do
+    ((waited < 600)) || die 'the database did not accept connections within 10 minutes'
+    sleep 2
+    waited=$((waited + 2))
+  done
+}
+
+ensure_restic_repo() {
+  local repo=$1 code=0
+  restic_for "$repo" cat config >/dev/null 2>&1 || code=$?
+  case $code in
+    0) ;;
+    10) restic_for "$repo" init --quiet >/dev/null ;;
+    12) die "BACKUP_PASSPHRASE does not open the $(repo_name "$repo") file repository" ;;
+    *) die "the $(repo_name "$repo") file repository cannot be read (restic exit code $code)" ;;
+  esac
+}
+
+init_repositories() {
+  local output
+  output=$(pgbackrest stanza-create 2>&1) || die "pgBackRest cannot use its repositories: $(last_line "$output")"
+  local repo
+  for repo in $(repo_list); do ensure_restic_repo "$repo"; done
+  # Forces a WAL switch and waits until the segment is archived: on a first start this also
+  # archives the segments that waited for the repositories.
+  local attempt
+  for attempt in 1 2 3; do
+    if output=$(pgbackrest check 2>&1); then return 0; fi
+    sleep $((attempt * 10))
+  done
+  log_event archive_failing reason "$(last_line "$output")"
+}
+
+# The newest finished backup of a repository, as Unix time; 0 if there is none.
+newest_backup() {
+  local info=$1 repo=$2 type=$3
+  jq -r --argjson repo "$repo" --arg type "$type" \
+    '[.[0].backup[]? | select(.database["repo-key"] == $repo and (.error // false) == false)
+      | select($type == "any" or .type == $type) | .timestamp.stop] | max // 0' <<<"$info"
+}
+
+run_backup() {
+  local repo=$1 type=$2 started output
+  started=$(now)
+  if output=$(pgbackrest --repo="$repo" --type="$type" backup 2>&1); then
+    log_event backup_succeeded repo "$(repo_name "$repo")" type "$type" seconds "$(($(now) - started))"
+  else
+    log_event backup_failed repo "$(repo_name "$repo")" type "$type" reason "$(last_line "$output")"
+    return 1
+  fi
+}
+
+run_snapshot() {
+  local repo=$1 output
+  if output=$(restic_for "$repo" backup --quiet --host "$RESTIC_HOST_NAME" --tag files "$FILES_DIR" 2>&1); then
+    state_set ".snapshots[\"$repo\"] = $(now)"
+  else
+    log_event snapshot_failed repo "$(repo_name "$repo")" reason "$(last_line "$output")"
+    return 1
+  fi
+}
+
+prune_snapshots() {
+  local repo=$1 output
+  if ! output=$(restic_for "$repo" forget --quiet --host "$RESTIC_HOST_NAME" \
+    --keep-within "${RETENTION_DAYS}d" --keep-last 1 --prune 2>&1); then
+    log_event snapshot_failed repo "$(repo_name "$repo")" reason "pruning: $(last_line "$output")"
+    return 1
+  fi
+}
+
+# WAL archiving as the database reports it. A failure is logged once; once archiving works again,
+# a full backup closes a gap that dropped segments may have left.
+check_archive() {
+  local row archived failed failing=false was
+  row=$(live_sql postgres "select coalesce(extract(epoch from last_archived_time)::bigint, 0) || ' ' ||
+    coalesce(extract(epoch from last_failed_time)::bigint, 0) from pg_stat_archiver") || return 0
+  read -r archived failed <<<"$row"
+  if ((failed > archived)); then failing=true; fi
+  was=$(state_get '.archive.failing // false')
+  if [[ $failing == true && $was != true ]]; then
+    log_event archive_failing since "$(date -u -d "@$failed" +%Y-%m-%dT%H:%M:%SZ)"
+  fi
+  if [[ $failing == false && $was == true ]]; then request_full_backup; fi
+  state_set ".archive = {failing: $failing, lastArchived: $archived, lastFailed: $failed}"
+}
+
+record_backups() {
+  local info=$1 repo
+  for repo in $(repo_list); do
+    state_set ".backups[\"$repo\"] = $(newest_backup "$info" "$repo" any)"
+  done
+}
+
+has_full_backups() {
+  local info=$1 repo
+  for repo in $(repo_list); do
+    (($(newest_backup "$info" "$repo" full) > 0)) || return 1
+  done
+}
+
+round() {
+  local started info repo
+  started=$(now)
+  check_archive || true
+  info=$(pgbackrest info --output=json 2>/dev/null) || info='[]'
+  for repo in $(repo_list); do
+    if [[ $(state_get ".fullRequested[\"$repo\"] // false") == true ]] ||
+      ((started - $(newest_backup "$info" "$repo" full) >= FULL_EVERY)); then
+      if run_backup "$repo" full; then state_set ".fullRequested[\"$repo\"] = false"; fi
+    elif ((started - $(newest_backup "$info" "$repo" any) >= DIFF_EVERY)); then
+      run_backup "$repo" diff || true
+    fi
+  done
+  info=$(pgbackrest info --output=json 2>/dev/null) || info='[]'
+  record_backups "$info"
+  for repo in $(repo_list); do run_snapshot "$repo" || true; done
+  if ((started - $(state_get '.prunedAt // 0') >= PRUNE_EVERY)); then
+    local pruned=1
+    for repo in $(repo_list); do prune_snapshots "$repo" || pruned=0; done
+    if ((pruned)); then state_set ".prunedAt = $started"; fi
+  fi
+  if ((started - $(state_get '.check.at // 0') >= CHECK_EVERY)) && has_full_backups "$info"; then
+    run_check || true
+  fi
+  state_set ".round = {at: $(now)}"
+  local problems
+  problems=$(health_problems)
+  if [[ -z $problems && -n ${BACKUP_HEARTBEAT_URL:-} ]]; then
+    curl -fsS -m 10 --retry 2 -o /dev/null "$BACKUP_HEARTBEAT_URL" ||
+      log_event heartbeat_failed reason 'the heartbeat URL did not answer'
+  fi
+}
+
+# Restores the newest backup of one repository next to the live database and checks the copy;
+# prints the reason when the check fails.
+restore_check() (
+  local repo=$1 started output
+  started=$(now)
+  export PGBACKREST_PG1_PATH=$CHECK_DIR PGBACKREST_ARCHIVE_ASYNC=n
+  rm -rf "${CHECK_DIR%/*}"
+  install -d -m 700 "$CHECK_DIR" "$CHECK_SOCKET"
+  trap 'pg_ctl -D "$CHECK_DIR" -m immediate stop >/dev/null 2>&1 || true; rm -rf "${CHECK_DIR%/*}"' EXIT
+
+  # WAL comes from this repository alone, and the copy never archives into it. Without a target the
+  # copy replays all archived WAL and then opens.
+  if ! output=$(pgbackrest --repo="$repo" --type=default --archive-mode=off \
+    "--recovery-option=restore_command=pgbackrest --repo=$repo archive-get %f \"%p\"" restore 2>&1); then
+    echo "the restore failed: $(last_line "$output")"
+    return 1
+  fi
+  cat >>"$CHECK_DIR/postgresql.auto.conf" <<EOF
+listen_addresses = ''
+unix_socket_directories = '$CHECK_SOCKET'
+port = $CHECK_PORT
+max_parallel_workers_per_gather = 0
+EOF
+  if ! pg_ctl -D "$CHECK_DIR" -l "${CHECK_DIR%/*}/postgres.log" -w -t 3600 start >/dev/null; then
+    echo "the restored database did not start: $(last_line "$(cat "${CHECK_DIR%/*}/postgres.log")")"
+    return 1
+  fi
+  local waited=0
+  until [[ $(check_sql postgres 'select pg_is_in_recovery()' 2>/dev/null) == f ]]; do
+    if ((waited >= 3600)); then
+      echo 'the restored database did not finish its recovery within an hour'
+      return 1
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+
+  # Reading every row of every table finds damaged pages, as data checksums are on.
+  local db dbs
+  if ! dbs=$(check_sql postgres 'select datname from pg_database where datallowconn order by 1' 2>&1); then
+    echo "the restored database does not answer: $(last_line "$dbs")"
+    return 1
+  fi
+  for db in $dbs; do
+    if ! output=$(check_sql "$db" "do \$\$ declare r record; begin
+        for r in select c.oid::regclass as rel from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where (c.relkind = 'r' or (c.relkind = 'm' and c.relispopulated))
+            and n.nspname <> 'information_schema' and n.nspname not like 'pg\_toast%'
+        loop execute format('select sum(length(t::text)) from %s t', r.rel); end loop;
+      end \$\$" 2>&1); then
+      echo "reading the restored database $db failed: $(last_line "$output")"
+      return 1
+    fi
+  done
+
+  local has_live has_copy
+  if ! has_live=$(live_sql postgres "select count(*) from pg_database where datname = 'covibes'" 2>&1) ||
+    ! has_copy=$(check_sql postgres "select count(*) from pg_database where datname = 'covibes'" 2>&1); then
+    echo 'the live database or the copy does not answer'
+    return 1
+  fi
+  if [[ $has_live == 1 && $has_copy != 1 ]]; then
+    echo 'the restored copy has no covibes database'
+    return 1
+  fi
+  if [[ $has_live == 1 ]]; then
+    check_ledger "$started" || return 1
+    check_files "$repo" || return 1
+  fi
+)
+
+check_ledger() {
+  local started=$1 copy live live_all missing extra
+  local query="select name || ' ' || checksum from public.schema_migrations"
+  if ! copy=$(check_sql covibes "$query order by 1" 2>&1) ||
+    ! live_all=$(live_sql covibes "$query order by 1" 2>&1) ||
+    ! live=$(live_sql covibes "$query where applied_at < to_timestamp($((started - LEDGER_GRACE))) order by 1" 2>&1); then
+    echo 'the migration ledger cannot be read'
+    return 1
+  fi
+  extra=$(comm -23 <(printf '%s\n' "$copy") <(printf '%s\n' "$live_all") | sed '/^$/d')
+  missing=$(comm -13 <(printf '%s\n' "$copy") <(printf '%s\n' "$live") | sed '/^$/d')
+  if [[ -n $extra ]]; then
+    echo "the copy has migrations the live database does not have: ${extra%%$'\n'*}"
+    return 1
+  fi
+  if [[ -n $missing ]]; then
+    echo "the copy lacks migrations of the live database: ${missing%%$'\n'*}"
+    return 1
+  fi
+}
+
+# Every file the restored database refers to must be in a snapshot taken after the restore. Keys
+# the live database no longer refers to were deleted since and do not count.
+check_files() {
+  local repo=$1 query keys_copy keys_live keys_snapshot missing count output
+  query="select coalesce(string_agg(format('select storage_key from public.%I where storage_key is not null', table_name), ' union '), '')
+    from information_schema.columns
+    where table_schema = 'public' and column_name = 'storage_key' and table_name <> 'file_cleanup'"
+  if ! keys_copy=$(references check_sql "$query") || ! keys_live=$(references live_sql "$query"); then
+    echo 'the file references cannot be read'
+    return 1
+  fi
+  if ! output=$(restic_for "$repo" backup --quiet --host "$RESTIC_HOST_NAME" --tag files "$FILES_DIR" 2>&1); then
+    echo "the files snapshot failed: $(last_line "$output")"
+    return 1
+  fi
+  if ! keys_snapshot=$(restic_for "$repo" ls --json --host "$RESTIC_HOST_NAME" --path "$FILES_DIR" latest |
+    jq -r --arg dir "$FILES_DIR/" 'select(.type == "file" and (.path | startswith($dir))) | .name' | sort -u); then
+    echo 'the files snapshot cannot be listed'
+    return 1
+  fi
+  missing=$(comm -23 <(printf '%s\n' "$keys_copy") <(printf '%s\n' "$keys_snapshot") |
+    comm -12 - <(printf '%s\n' "$keys_live") | sed '/^$/d')
+  if [[ -n $missing ]]; then
+    count=$(printf '%s\n' "$missing" | wc -l)
+    echo "$count files the database refers to are not in the files backup, e.g. ${missing%%$'\n'*}"
+    return 1
+  fi
+}
+
+references() {
+  local run=$1 query=$2 union
+  union=$("$run" covibes "$query") || return 1
+  if [[ -n $union ]]; then "$run" covibes "$union" | sort -u; fi
+}
+
+run_check() {
+  local repo reason output result=passed reasons=()
+  for repo in $(repo_list); do
+    if ! reason=$(restore_check "$repo"); then
+      reasons+=("$(repo_name "$repo"): $reason")
+      continue
+    fi
+    if ! output=$(pgbackrest --repo="$repo" verify 2>&1); then
+      reasons+=("$(repo_name "$repo"): pgBackRest's verification failed: $(last_line "$output")")
+    elif ! output=$(restic_for "$repo" check --read-data-subset=10% 2>&1); then
+      reasons+=("$(repo_name "$repo"): restic's check failed: $(last_line "$output")")
+    fi
+  done
+  if ((${#reasons[@]})); then
+    result=failed
+    log_event restore_check_failed reason "${reasons[*]}"
+  else
+    log_event restore_check_passed repositories "$(repo_list | while read -r r; do repo_name "$r"; done | paste -sd,)"
+  fi
+  # shellcheck disable=SC2016 # jq's own variables
+  state_set '.check = {at: $at, result: $result, reason: $reason}' \
+    --argjson at "$(now)" --arg result "$result" --arg reason "${reasons[*]}"
+  [[ $result == passed ]]
+}
+
+health_problems() {
+  local t round_at repo at failing since
+  t=$(now)
+  round_at=$(state_get '.round.at // 0')
+  if ((t - round_at > ROUND_MAX_AGE)); then
+    echo "the schedule has not finished a round for $(((t - round_at) / 60)) minutes"
+  fi
+  for repo in $(repo_list); do
+    at=$(state_get ".backups[\"$repo\"] // 0")
+    if ((t - at > BACKUP_MAX_AGE)); then
+      echo "no database backup newer than 26 hours in the $(repo_name "$repo") repository"
+    fi
+    at=$(state_get ".snapshots[\"$repo\"] // 0")
+    if ((t - at > SNAPSHOT_MAX_AGE)); then
+      echo "no files snapshot newer than an hour in the $(repo_name "$repo") repository"
+    fi
+  done
+  if failing=$(live_sql postgres "select coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false)
+      || ' ' || coalesce(to_char(last_failed_time at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), '')
+      from pg_stat_archiver" 2>/dev/null); then
+    read -r failing since <<<"$failing"
+    if [[ $failing == true ]]; then echo "WAL archiving fails since $since"; fi
+  else
+    echo 'the database does not answer'
+  fi
+  if [[ $(state_get '.check.result // ""') == failed ]]; then
+    echo "the last restore check failed: $(state_get '.check.reason')"
+  fi
+}
+
+cmd_run() {
+  configure
+  trap 'exit 0' TERM INT
+  wait_for_database
+  init_repositories
+  if ((OFFSITE == 0)); then
+    log_event offsite_missing reason 'no bucket configured; the backups stay on this server'
+  fi
+  while true; do
+    (
+      with_lock
+      round
+    ) || log_event round_failed
+    sleep "$ROUND_SECONDS" &
+    wait $!
+  done
+}
+
+cmd_backup() {
+  local type=${1:-}
+  [[ $type == full || $type == diff ]] || die 'usage: covibes-backup backup full|diff'
+  configure
+  with_lock
+  local repo failed=0
+  for repo in $(repo_list); do run_backup "$repo" "$type" || failed=1; done
+  record_backups "$(pgbackrest info --output=json)"
+  return "$failed"
+}
+
+cmd_round() {
+  configure
+  with_lock
+  round
+}
+
+cmd_snapshot() {
+  configure
+  with_lock
+  local repo failed=0
+  for repo in $(repo_list); do run_snapshot "$repo" || failed=1; done
+  return "$failed"
+}
+
+cmd_check() {
+  configure
+  with_lock
+  run_check
+}
+
+cmd_status() {
+  configure
+  local problems
+  problems=$(health_problems | jq -R . | jq -s .)
+  state_get '.' | jq --argjson problems "$problems" --argjson offsite "$OFFSITE" \
+    '. + {offsite: ($offsite == 1), problems: $problems}'
+}
+
+cmd_health() {
+  configure
+  local problems
+  problems=$(health_problems)
+  if [[ -n $problems ]]; then
+    printf '%s\n' "$problems"
+    return 1
+  fi
+  echo healthy
+}
+
+# The repository a restore reads from: the local one if it holds a backup, else the bucket.
+choose_repo() {
+  local from=$1 info
+  case $from in
+    local) echo 1 ;;
+    offsite)
+      ((OFFSITE)) || die 'no bucket is configured (BACKUP_S3_*)'
+      echo 2
+      ;;
+    auto)
+      # pgBackRest runs as root only for the restore itself.
+      info=$(gosu postgres pgbackrest --repo=1 info --output=json 2>/dev/null) || info='[]'
+      if (($(newest_backup "$info" 1 any) > 0)); then
+        echo 1
+      elif ((OFFSITE)); then
+        echo 2
+      else
+        die 'the local repository holds no backup and no bucket is configured'
+      fi
+      ;;
+  esac
+}
+
+# Adds the files of the snapshots just before and just after the target; never deletes a file.
+restore_files() {
+  local repo=$1 target=$2 snapshots ids id owner
+  # Without a lock a restore also works with a read-only key, e.g. in a restore drill.
+  snapshots=$(restic_for "$repo" --no-lock snapshots --json --host "$RESTIC_HOST_NAME" --path "$FILES_DIR")
+  if [[ $target == latest ]]; then
+    ids=$(jq -r 'sort_by(.time) | last | .id // empty' <<<"$snapshots")
+  else
+    ids=$(jq -r --argjson target "$(date -d "$target" +%s)" '
+      map(. + {epoch: (.time | sub("\\.[0-9]+"; "") | sub("Z$"; "") | . + "Z" | fromdateiso8601)})
+      | (map(select(.epoch <= $target)) | sort_by(.epoch) | last | .id // empty),
+        (map(select(.epoch > $target)) | sort_by(.epoch) | first | .id // empty)' <<<"$snapshots")
+  fi
+  [[ -n $ids ]] || die "the $(repo_name "$repo") file repository holds no snapshot"
+  mkdir -p "$FILES_DIR"
+  for id in $ids; do
+    restic_for "$repo" --no-lock restore "$id:$FILES_DIR" --target "$FILES_DIR" --overwrite never --quiet
+  done
+  owner=$(stat -c %u:%g "$FILES_DIR")
+  # A new files volume belongs to root; the app runs as the image's user `node` (1000).
+  if [[ $owner == 0:0 ]]; then owner=1000:1000; fi
+  chown -R "$owner" "$FILES_DIR"
+}
+
+cmd_restore() {
+  local target='' from=auto
+  while (($#)); do
+    case $1 in
+      --from)
+        (($# >= 2)) || die '--from takes local or offsite'
+        from=$2
+        shift 2
+        ;;
+      --from=*)
+        from=${1#--from=}
+        shift
+        ;;
+      -h | --help | help)
+        restore_usage
+        return 0
+        ;;
+      *)
+        [[ -z $target ]] || die 'give one target: latest or a point in time'
+        target=$1
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $target ]]; then
+    restore_usage
+    return 1
+  fi
+  [[ $from == auto || $from == local || $from == offsite ]] || die '--from takes local or offsite'
+  ((EUID == 0)) || die 'run restores through the restore service: docker compose run --rm restore …'
+  configure
+  if [[ $target != latest ]]; then
+    local epoch
+    epoch=$(date -d "$target" +%s 2>/dev/null) || die "cannot read the time '$target'; write it like '2026-11-30 14:05:00+01'"
+    ((epoch < $(now))) || die 'the point in time lies in the future'
+    target=$(date -u -d "@$epoch" '+%Y-%m-%d %H:%M:%S+00')
+  fi
+  if pg_isready -q -h "$SOCKET_DIR"; then
+    die 'the database is running. Stop it first: docker compose stop app worker backup db'
+  fi
+
+  local repo
+  repo=$(choose_repo "$from")
+  echo "Restoring from the $(repo_name "$repo") repository to: $target"
+  install -d -o postgres -g postgres -m 700 "$DATA_DIR"
+  # The database fetches WAL only from the repository the backup comes from.
+  local args=(--repo="$repo" --delta
+    "--recovery-option=restore_command=pgbackrest --repo=$repo --stanza=$STANZA archive-get %f \"%p\"")
+  if [[ $target == latest ]]; then
+    args+=(--type=default)
+  else
+    args+=(--type=time "--target=$target" --target-action=promote)
+  fi
+  gosu postgres pgbackrest "${args[@]}" restore
+  restore_files "$repo" "$target"
+  request_full_backup
+  log_event restored repo "$(repo_name "$repo")" target "$target"
+  cat <<'EOF'
+Database and files are restored. Start Covibes again:
+
+  docker compose up -d
+
+The database replays the archived changes up to the target, then opens for writing. The backup
+service takes a new full backup.
+EOF
+}
+
+restore_usage() {
+  cat <<'EOF'
+Usage: docker compose run --rm restore latest|'<point in time>' [--from local|offsite]
+
+  latest                       the newest state the backups hold
+  '2026-11-30 14:05:00+01'     the state at that moment, with its time zone
+
+The database and the services that use it must be stopped first:
+  docker compose stop app worker backup db
+EOF
+}
+
+usage() {
+  cat <<'EOF'
+covibes-backup: backups of the Covibes database and uploaded files (spec 35a)
+
+  run                     the schedule (the backup service runs it)
+  round                   one round of the schedule now: what is due, then the heartbeat
+  backup full|diff        a database backup into every repository
+  snapshot                a snapshot of the uploaded files into every repository
+  check                   restore the newest backup next to the database and check it
+  status                  the newest backups, snapshots and checks as JSON
+  health                  healthy, or what is wrong (the service's health check)
+  restore …               see: docker compose run --rm restore --help
+  pgbackrest …            pgBackRest with these settings, e.g. pgbackrest info
+  restic local|offsite …  restic on the local or the bucket's file repository, e.g. restic local snapshots
+  database postgres …     the database's entry point (the db service runs it)
+
+Run them in the backup service, e.g.: docker compose exec backup covibes-backup status
+EOF
+}
+
+main() {
+  local command=${1:-help}
+  shift || true
+  case $command in
+    database)
+      # The database's entry point: its archive and restore commands call pgBackRest, which
+      # finds its settings in the environment set here.
+      configure
+      exec docker-entrypoint.sh "$@"
+      ;;
+    pgbackrest)
+      configure
+      exec pgbackrest "$@"
+      ;;
+    restic)
+      configure
+      case ${1:-} in
+        local) restic_for 1 "${@:2}" ;;
+        offsite)
+          ((OFFSITE)) || die 'no bucket is configured (BACKUP_S3_*)'
+          restic_for 2 "${@:2}"
+          ;;
+        *) die 'usage: covibes-backup restic local|offsite <restic arguments>' ;;
+      esac
+      ;;
+    run) cmd_run ;;
+    round) cmd_round ;;
+    backup) cmd_backup "$@" ;;
+    snapshot) cmd_snapshot ;;
+    check) cmd_check ;;
+    status) cmd_status ;;
+    health) cmd_health ;;
+    restore) cmd_restore "$@" ;;
+    help | -h | --help) usage ;;
+    *)
+      usage >&2
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"

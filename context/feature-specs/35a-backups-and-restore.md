@@ -58,16 +58,17 @@
 ### Database image (`deploy/postgres/`)
 - `Dockerfile`: based on `postgres:18`. It installs `pgbackrest`, `restic`, `curl` and `jq` without recommended packages, copies `covibes-backup` to `/usr/local/bin` and prepares the spool and lock directories for the user `postgres`.
 - `covibes-backup` (bash, checked with ShellCheck): reads every setting from the environment and maps it to pgBackRest's `PGBACKREST_*` variables and restic's variables. Commands:
-  - `archive-push <wal>`: the database's `archive_command`
-  - `run`: the schedule
+  - `database postgres …`: the database's entry point. It sets the variables and starts the image's own entry point, so the archive and restore commands find them.
+  - `run`: the schedule; `round`: one round of it now
   - `backup full|diff`, `snapshot`, `check`: what the schedule does, also by hand through `docker compose exec backup …`
   - `status`: JSON with the newest backups, snapshots, checks and the archive state
   - `health`: exit code and reason for Docker
   - `restore latest|<time> [--from local|offsite]`
+  - `pgbackrest …` and `restic local|offsite …`: the tools with these settings, for inspection
 - The schedule keeps its state (last check, requested full backup) in the backup volume. Everything else is read from the repositories.
 
 ### Compose (`deploy/compose.yaml`)
-- `db`: built from `deploy/postgres` as `covibes-postgres:latest`. It runs PostgreSQL with `archive_mode=on`, `archive_command='covibes-backup archive-push %p'` and `archive_timeout=60`, and mounts `backups` and `pg-run`.
+- `db`: built from `deploy/postgres` as `covibes-postgres:latest`. It starts through `covibes-backup database` with an init process, so pgBackRest's background archiver never becomes a child of PostgreSQL. It runs PostgreSQL with `archive_mode=on`, `archive_command='pgbackrest --stanza=covibes archive-push %p'` and `archive_timeout=60`, and mounts `backups` and `pg-run`.
 - `backup`: the same image as user `postgres` with `covibes-backup run`. It mounts `db-data` (read-only), `pg-run`, `backups` and `files-data` (read-only), starts once the database is healthy and has a health check with a start period long enough for the first full backup.
 - `restore`: the same image in the profile `restore`, so `up` does not start it. It mounts `db-data`, `files-data` and `backups` writable and `pg-run` to see whether the database runs.
 - The backup settings are one shared block, used by all three.
@@ -76,13 +77,15 @@
 - `BACKUP_PASSPHRASE` (required), `BACKUP_RETENTION_DAYS`, `BACKUP_S3_*`, `BACKUP_HEARTBEAT_URL`, each explained
 
 ### Test (`deploy/test/` and `.github/workflows/backup.yml`)
-- A script runs the whole deployment with a test environment and a local S3 server over TLS (VersityGW, Apache-2.0, only in the test):
-  1. wait for the first full backup
-  2. write rows A, note the time, write rows B, put a file in place and take a snapshot, then delete the file
-  3. restore to the noted time: A and the file are back, B is not
-  4. run the restore check
-  5. lose the data, file and backup volumes, restore the latest state from the bucket alone
-  6. break the check on purpose with a file key that has no file, and expect a failed check and an unhealthy service
+- `backup-test.sh` runs the whole deployment with a test environment. `compose.test.yaml` adds a receiver for the heartbeat and a local S3 server over TLS (VersityGW, Apache-2.0, only in the test). The script:
+  1. checks that the deployment does not start without `BACKUP_PASSPHRASE`
+  2. waits for the first full backup and the first restore check
+  3. checks that a change reaches the archive within about a minute without help
+  4. writes rows A and a file, takes a snapshot and notes the time; then writes rows B, deletes the file and takes another snapshot
+  5. restores to the noted time: A and the file are back, B is not
+  6. runs the restore check and checks that a healthy round calls the heartbeat
+  7. breaks the check on purpose with a file key that has no file. It expects a failed check, an unhealthy service and no heartbeat, then repairs it.
+  8. loses the data, file and backup volumes and restores the latest state from the bucket alone
 - The workflow runs the script on pull requests and pushes that touch `deploy/`, the `Dockerfile`, the migrations or itself, weekly, and by hand. The Lint workflow checks the scripts with ShellCheck.
 
 ### Documentation

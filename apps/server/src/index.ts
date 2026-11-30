@@ -9,6 +9,7 @@ import { createCollab, type Collab } from '@server/collab/collab';
 import { createDatabase } from '@server/db/database';
 import { loadServerEnv, type ServerEnv } from '@server/env';
 import { createMailSetup } from '@server/integrations/mail/mailer';
+import { createErrorReporter } from '@server/monitoring/error-reports';
 import { createRoadmapAnnouncer } from '@server/plan/roadmap-live';
 import { createTaskIdGiver } from '@server/plan/task-ids';
 import { projectConnections } from '@server/realtime/connections';
@@ -32,6 +33,8 @@ function readEnvOrExit(): ServerEnv {
 
 const env = readEnvOrExit();
 const db = createDatabase(env);
+// Unexpected errors reach the operator through the monitor (spec 35b).
+const errors = createErrorReporter(db.admin);
 // Locally the development mailbox, in the Docker image SMTP (or no login by mail).
 const mail = createMailSetup(env);
 const auth = createAuth({
@@ -89,6 +92,7 @@ const server = serve(
       },
       connections,
       files: localStorage(env.FILES_DIR ?? defaultFilesDir()),
+      errors,
     }).fetch,
     port: env.PORT,
     hostname: env.HOST,
@@ -116,6 +120,7 @@ async function shutdown() {
   liveBridge.stop();
   realtime.close();
   await collab.close();
+  await errors.stop();
   await db.close();
   process.exit(0);
 }

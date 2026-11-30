@@ -294,6 +294,20 @@ export interface Decisions {
   vote_id: string | null;
 }
 
+export interface ErrorReports {
+  count: number;
+  fingerprint: string;
+  first_at: Timestamp;
+  hour: Timestamp;
+  id: Generated<Int8>;
+  last_at: Timestamp;
+  message: string;
+  name: string;
+  place: string;
+  source: string;
+  stack: string;
+}
+
 export interface FileCleanup {
   attempts: Generated<number>;
   created_at: Generated<Timestamp>;
@@ -858,6 +872,7 @@ export interface DB {
   decision_links: DecisionLinks;
   decision_log: DecisionLog;
   decisions: Decisions;
+  error_reports: ErrorReports;
   file_cleanup: FileCleanup;
   files: Files;
   git_accounts: GitAccounts;

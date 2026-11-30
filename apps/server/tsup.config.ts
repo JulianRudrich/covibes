@@ -4,8 +4,8 @@ import { defineConfig } from 'tsup';
 
 export default defineConfig({
   // `index`: the server. `setup`: roles and migrations before a start in Docker (spec 02b).
-  // `worker`: the agent runs (spec 07).
-  entry: ['src/index.ts', 'src/setup.ts', 'src/worker.ts'],
+  // `worker`: the agent runs (spec 07). `monitor`: alerts to the operator (spec 35b).
+  entry: ['src/index.ts', 'src/setup.ts', 'src/worker.ts', 'src/monitor.ts'],
   format: ['esm'],
   platform: 'node',
   target: 'node24',

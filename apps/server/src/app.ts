@@ -3,6 +3,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { csrf } from 'hono/csrf';
 import { HTTPException } from 'hono/http-exception';
+import { routePath } from 'hono/route';
 import { z } from 'zod';
 
 import { agentRoutes } from '@server/api/agents';
@@ -52,6 +53,7 @@ import {
   INTERNAL_TOKEN_HEADER,
   type MailSetup,
 } from '@server/integrations/mail/mailer';
+import type { ErrorReporter } from '@server/monitoring/error-reports';
 import type { ProjectConnections } from '@server/realtime/connections';
 import type { LivePublisher } from '@server/realtime/realtime';
 import { createRateLimiter } from '@server/rate-limit';
@@ -110,6 +112,8 @@ export type AppDeps = {
    * which reaches the stand-in without a network.
    */
   gitlabFetch?: typeof fetch;
+  /** Collects unexpected errors for the operator (spec 35b); tests may leave it out. */
+  errors?: Pick<ErrorReporter, 'report'>;
 };
 
 export function createApp({
@@ -122,6 +126,7 @@ export function createApp({
   files,
   connections,
   gitlabFetch,
+  errors,
 }: AppDeps): Hono {
   const app = new Hono();
 
@@ -307,6 +312,7 @@ export function createApp({
       return error.status === 403 ? apiError(c, 'forbidden') : error.getResponse();
     }
     console.error(error);
+    errors?.report(error, `${c.req.method} ${routePath(c, -1)}`);
     return apiError(c, 'internal');
   });
 

@@ -19,5 +19,5 @@ Agents can recover relevant project context beyond the most recent 30 messages a
 - [ ] Older messages are searchable in long conversations, including literal SQL wildcard characters; project isolation, deleted messages, stable IDs and pagination are checked.
 - [ ] Extra boards can be listed and read by ID; identical titles, cross-project IDs, deletion, pagination and result size limits are checked.
 - [ ] A conversational run receives the tools and guidance, while existing main-canvas, decision and plan context is preserved.
-- [ ] Malicious text cannot escape its data section and is labeled untrusted.
+- [ ] Project text cannot close its data section and is labeled untrusted.
 - [ ] Focused tests, lint, types, formatting, build and full CI pass. No live provider is required for verification.

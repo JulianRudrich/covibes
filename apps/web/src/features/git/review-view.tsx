@@ -58,6 +58,7 @@ export function ReviewVerdict({
 
 type ReviewViewProps = {
   projectId: string;
+  provider?: 'github' | 'gitlab';
   reviewId: string;
   onBack: () => void;
 };
@@ -68,7 +69,7 @@ type ReviewViewProps = {
  * with what of the architecture each goes against. Everything the model wrote shows as plain
  * text. It takes the place of the list in the dialog "Merge Requests".
  */
-export function ReviewView({ projectId, reviewId, onBack }: ReviewViewProps) {
+export function ReviewView({ projectId, provider, reviewId, onBack }: ReviewViewProps) {
   const { t, i18n } = useTranslation();
   const reviews = useQuery(gitReviewsQuery(projectId));
   const review = reviews.data?.reviews.find((entry) => entry.id === reviewId);
@@ -78,7 +79,7 @@ export function ReviewView({ projectId, reviewId, onBack }: ReviewViewProps) {
       <div>
         <Button size="s" variant="ghost" className="-ml-2.5" onClick={onBack}>
           <ArrowLeft size={13} strokeWidth={2} aria-hidden="true" />
-          {t('git.review.back')}
+          {t(provider === 'github' ? 'github.review.back' : 'git.review.back')}
         </Button>
       </div>
       {!reviews.data ? (
@@ -90,10 +91,14 @@ export function ReviewView({ projectId, reviewId, onBack }: ReviewViewProps) {
           </p>
         )
       ) : !review ? (
-        <p className="m-0 text-ui leading-snug text-text-2">{t('git.review.gone')}</p>
+        <p className="m-0 text-ui leading-snug text-text-2">
+          {t(provider === 'github' ? 'github.review.gone' : 'git.review.gone')}
+        </p>
       ) : (
         <article
-          aria-label={t('git.review.label', { number: review.number })}
+          aria-label={t(provider === 'github' ? 'github.review.label' : 'git.review.label', {
+            number: review.number,
+          })}
           className="flex max-h-[min(460px,60vh)] flex-col gap-3 overflow-y-auto pr-1"
         >
           <header className="flex flex-col gap-0.5">
@@ -103,7 +108,10 @@ export function ReviewView({ projectId, reviewId, onBack }: ReviewViewProps) {
               rel="noreferrer"
               className="inline-flex min-w-0 items-baseline gap-1.5 text-ui leading-snug font-medium text-text underline-offset-2 hover:underline"
             >
-              <span className="shrink-0 text-text-3 tabular-nums">!{review.number}</span>{' '}
+              <span className="shrink-0 text-text-3 tabular-nums">
+                {provider === 'github' ? '#' : '!'}
+                {review.number}
+              </span>{' '}
               <span className="min-w-0 [overflow-wrap:anywhere]">{review.title}</span>
               <ExternalLink
                 size={11}
@@ -303,7 +311,15 @@ function ReviewComment({
  * 30b; derived look): the moderator's review in one sentence, the first findings by their name,
  * and the way to the whole review.
  */
-export function ReviewCard({ review, onOpen }: { review: GitReview; onOpen: () => void }) {
+export function ReviewCard({
+  review,
+  onOpen,
+  provider,
+}: {
+  review: GitReview;
+  onOpen: () => void;
+  provider?: 'github' | 'gitlab';
+}) {
   const { t, i18n } = useTranslation();
   const moderator = useAgents()('moderator');
   const shown = review.findings.slice(0, 2);
@@ -323,7 +339,7 @@ export function ReviewCard({ review, onOpen }: { review: GitReview; onOpen: () =
       </div>
       <div className="text-body leading-snug text-text-body [overflow-wrap:anywhere]">
         <Trans
-          i18nKey="git.review.card"
+          i18nKey={provider === 'github' ? 'github.review.card' : 'git.review.card'}
           count={review.findings.length}
           values={{ number: review.number, title: review.title }}
           components={BOLD}
@@ -351,7 +367,9 @@ export function ReviewCard({ review, onOpen }: { review: GitReview; onOpen: () =
         <Button
           variant="surface"
           size="s"
-          aria-label={t('git.review.open', { number: review.number })}
+          aria-label={t(provider === 'github' ? 'github.review.open' : 'git.review.open', {
+            number: review.number,
+          })}
           onClick={onOpen}
         >
           {t('git.review.view')}

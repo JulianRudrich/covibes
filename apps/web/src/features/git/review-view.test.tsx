@@ -108,6 +108,7 @@ function renderDialog({
   canReview = true,
   access = { canApprove: true, hasAccount: true },
   reviewId,
+  provider,
   answers = {},
 }: {
   mergeRequests?: GitOpenMergeRequest[];
@@ -117,6 +118,7 @@ function renderDialog({
   /** Whether the person approves Git requests, and has a GitLab account for it. */
   access?: Pick<GitRequests, 'canApprove' | 'hasAccount'>;
   reviewId?: string;
+  provider?: 'github' | 'gitlab';
   answers?: Record<string, () => Response>;
 } = {}) {
   const calls: string[] = [];
@@ -142,7 +144,7 @@ function renderDialog({
   render(
     <QueryClientProvider client={queryClient}>
       <Dialog open>
-        <MergeRequestsDialog projectId={PROJECT} reviewId={reviewId} />
+        <MergeRequestsDialog projectId={PROJECT} reviewId={reviewId} provider={provider} />
       </Dialog>
     </QueryClientProvider>,
   );
@@ -157,6 +159,19 @@ afterEach(() => {
 });
 
 describe('the review in the list of merge requests', () => {
+  it('uses the GitHub number and pull-request wording when opening a review directly', async () => {
+    const existing = review({ url: 'https://github.com/verein/vereins-app/pull/7' });
+    const { dialog } = renderDialog({
+      reviews: [existing],
+      reviewId: existing.id,
+      provider: 'github',
+    });
+    expect(await within(dialog).findByRole('article', { name: 'Review von #7' })).toHaveTextContent(
+      '#7',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Alle Pull Requests' })).toBeEnabled();
+  });
+
   it('offers to review a merge request that has no review', async () => {
     const { dialog, calls } = renderDialog({
       answers: {
@@ -405,7 +420,9 @@ describe('the review as a comment (spec 30c)', () => {
 
     // Until it is known that the person may approve, the button only lays the comment before
     // the approvers.
-    fireEvent.click(await within(shown).findByRole('button', { name: 'In GitLab kommentieren' }));
+    fireEvent.click(
+      await within(shown).findByRole('button', { name: 'Im Repository kommentieren' }),
+    );
 
     await waitFor(() => {
       expect(posts(calls)).toEqual([
@@ -473,7 +490,7 @@ describe('the review as a comment (spec 30c)', () => {
     const posted = review({ comment: { requestId: REQUEST, state: 'done', url } });
     renderDialog({ reviews: [posted], reviewId: posted.id });
     const shown = await screen.findByRole('article', { name: 'Review von !7' });
-    expect(within(shown).getByRole('link', { name: 'In GitLab kommentiert' })).toHaveAttribute(
+    expect(within(shown).getByRole('link', { name: 'Im Repository kommentiert' })).toHaveAttribute(
       'href',
       url,
     );
@@ -501,7 +518,7 @@ describe('the review as a comment (spec 30c)', () => {
     for (const [answers, text] of cases) {
       renderDialog({ reviews: [review()], reviewId: review().id, answers });
 
-      fireEvent.click(await screen.findByRole('button', { name: 'In GitLab kommentieren' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Im Repository kommentieren' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(text);
       cleanup();
@@ -616,7 +633,7 @@ describe('the comment of a review under "Wartet auf dich"', () => {
     );
 
     expect(section).toHaveTextContent('!7 Login per Link weicht von der Architektur ab');
-    expect(section).toHaveTextContent('In GitLab kommentiert');
+    expect(section).toHaveTextContent('Im Repository kommentiert');
     // The request that is done is a line with a check, like every Git request.
     expect(section).toHaveTextContent('Review von !7: 1 Abweichung in vereins-app kommentiert');
   });

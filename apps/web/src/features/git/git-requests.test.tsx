@@ -82,6 +82,29 @@ describe('Git requests under "Wartet auf dich"', () => {
     return { git, section: screen.getByRole('region', { name: 'Wartet auf dich' }) };
   }
 
+  it('shows GitHub pull requests with GitHub numbering, including older saved titles', () => {
+    const githubRequest = request({
+      kind: 'merge',
+      repository: { path: 'org/app', url: 'https://github.com/org/app', provider: 'github' },
+      actions: [
+        action({
+          kind: 'merge',
+          title: '!7 Login',
+          status: 'done',
+          result: { number: 7, url: 'https://github.com/org/app/pull/7', existed: false },
+        }),
+      ],
+    });
+    const { section } = renderWaiting([githubRequest]);
+    const card = within(section).getByRole('listitem');
+    expect(card).toHaveTextContent('#7 Login');
+    fireEvent.click(within(card).getByRole('button', { name: 'Ansehen' }));
+    expect(within(card).getByRole('link', { name: '#7' })).toHaveAttribute(
+      'href',
+      'https://github.com/org/app/pull/7',
+    );
+  });
+
   it('shows a waiting request as a card that who may approve approves, views and rejects', () => {
     const waiting = request();
     const { git, section } = renderWaiting([waiting]);
@@ -122,7 +145,7 @@ describe('Git requests under "Wartet auf dich"', () => {
     const { git, section } = renderWaiting([request(), request()], { hasAccount: false });
 
     expect(
-      within(section).getAllByText('Zum Freigeben brauchst du dein GitLab-Konto.'),
+      within(section).getAllByText('Verbinde das für die Freigabe benötigte Repository-Konto.'),
     ).toHaveLength(2);
     expect(within(section).queryByRole('button', { name: 'Freigeben' })).toBeNull();
     expect(within(section).queryByRole('button', { name: 'Alle freigeben' })).toBeNull();
@@ -200,10 +223,10 @@ describe('Git requests under "Wartet auf dich"', () => {
     expect(within(section).getByLabelText('1 offen')).toBeInTheDocument();
     const card = within(section).getByRole('listitem');
     expect(within(card).getByRole('alert')).toHaveTextContent(
-      '2 von 3 nicht ausgeführt. GitLab hat den Zugriff abgelehnt.',
+      '2 von 3 nicht ausgeführt. Der Anbieter hat den Zugriff abgelehnt.',
     );
     fireEvent.click(within(card).getByRole('button', { name: 'Ansehen' }));
-    expect(card).toHaveTextContent('GitLab hat den Zugriff abgelehnt. (403 Forbidden)');
+    expect(card).toHaveTextContent('Der Anbieter hat den Zugriff abgelehnt. (403 Forbidden)');
 
     fireEvent.click(within(card).getByRole('button', { name: 'Wiederholen' }));
     expect(git.onApprove).toHaveBeenCalledWith([failed.id]);
@@ -478,7 +501,7 @@ describe('IssuesDialog', () => {
     const { dialog } = renderDialog({ ...PLAN, hasAccount: false });
 
     expect(
-      await within(dialog).findByText(/Zum Freigeben brauchst du dein GitLab-Konto\./),
+      await within(dialog).findByText(/Verbinde das für die Freigabe benötigte Repository-Konto/),
     ).toBeVisible();
     expect(
       within(dialog).getByRole('button', { name: '2 Issues zur Freigabe vorlegen' }),
@@ -674,7 +697,7 @@ describe('GitLogDialog', () => {
     const entry = await within(dialog).findByRole('listitem');
     expect(entry).toHaveTextContent('Fehlgeschlagen · 1 von 2');
     fireEvent.click(within(entry).getByRole('button', { name: '2 Aktionen ansehen' }));
-    expect(entry).toHaveTextContent('GitLab war nicht erreichbar.');
+    expect(entry).toHaveTextContent('Der Anbieter war nicht erreichbar.');
   });
 
   it('says when there is nothing yet, or the log could not be loaded', async () => {

@@ -140,7 +140,9 @@ function ProjectMenu({
   const navigate = useNavigate();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Someone who comes back from GitLab lands in the dialog they left for it.
-  const [repositoryOpen, setRepositoryOpen] = useState(repository.returned !== undefined);
+  const [repositoryOpen, setRepositoryOpen] = useState(
+    repository.returned !== undefined || repository.githubReturned !== undefined,
+  );
   const [logOpen, setLogOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
@@ -187,7 +189,11 @@ function ProjectMenu({
             }}
           >
             <GitMerge size={15} aria-hidden="true" />
-            {t('workspace.mergeRequests')}
+            {t(
+              repository.provider === 'github'
+                ? 'github.workspaceMergeRequests'
+                : 'workspace.mergeRequests',
+            )}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
@@ -227,12 +233,20 @@ function ProjectMenu({
         open={repositoryOpen}
         onOpenChange={(open) => {
           setRepositoryOpen(open);
-          if (!open && repository.returned !== undefined) repository.onReturnSeen();
+          if (
+            !open &&
+            (repository.returned !== undefined || repository.githubReturned !== undefined)
+          )
+            repository.onReturnSeen();
         }}
       >
         {repositoryOpen ? (
           <Suspense fallback={<DialogLoading />}>
-            <GitDialog projectId={repository.projectId} returned={repository.returned} />
+            <GitDialog
+              projectId={repository.projectId}
+              returned={repository.returned}
+              githubReturned={repository.githubReturned}
+            />
           </Suspense>
         ) : null}
       </Dialog>
@@ -250,6 +264,7 @@ function ProjectMenu({
               // Another review is another view of the dialog.
               key={reviewId ?? 'list'}
               projectId={repository.projectId}
+              provider={repository.provider}
               reviewId={reviewId}
             />
           </Suspense>

@@ -33,13 +33,18 @@ export function GitRequestSummary({
   request: Pick<GitRequest, 'actions' | 'repository' | 'kind'>;
   done?: boolean;
 }) {
+  const requestTitle = request.actions[0]?.title ?? '';
+  const displayedTitle =
+    request.repository.provider === 'github' && request.kind === 'merge'
+      ? requestTitle.replace(/^!(\d+)/, '#$1')
+      : requestTitle;
   // Merging (spec 29d) names the merge request by its number and title.
   if (request.kind === 'merge') {
     return (
       <Trans
         i18nKey={done ? 'git.requests.doneMerge' : 'git.requests.summaryMerge'}
         values={{
-          title: request.actions[0]?.title ?? '',
+          title: displayedTitle,
           repository: repositoryName(request.repository.path),
         }}
         components={{ b: BOLD, repo: REPOSITORY }}
@@ -63,7 +68,15 @@ export function GitRequestSummary({
   if (request.kind === 'merge_request') {
     return (
       <Trans
-        i18nKey={done ? 'git.requests.doneMergeRequest' : 'git.requests.summaryMergeRequest'}
+        i18nKey={
+          request.repository.provider === 'github'
+            ? done
+              ? 'github.requests.doneMergeRequest'
+              : 'github.requests.summaryMergeRequest'
+            : done
+              ? 'git.requests.doneMergeRequest'
+              : 'git.requests.summaryMergeRequest'
+        }
         values={{ repository: repositoryName(request.repository.path) }}
         components={{ b: BOLD, repo: REPOSITORY }}
       />
@@ -80,7 +93,13 @@ export function GitRequestSummary({
 }
 
 /** The actions of a request with what became of each. */
-export function GitActionList({ actions }: { actions: readonly GitAction[] }) {
+export function GitActionList({
+  actions,
+  provider,
+}: {
+  actions: readonly GitAction[];
+  provider?: 'github' | 'gitlab';
+}) {
   const { t } = useTranslation();
   return (
     <ul className="m-0 flex max-h-[220px] list-none flex-col gap-1 overflow-y-auto p-0">
@@ -88,7 +107,9 @@ export function GitActionList({ actions }: { actions: readonly GitAction[] }) {
         <li key={action.id} className="flex items-start gap-1.5 text-small leading-snug">
           <ActionIcon status={action.status} />
           <span className="min-w-0 flex-1 text-text-body [overflow-wrap:anywhere]">
-            {action.title}
+            {provider === 'github' && action.kind === 'merge'
+              ? action.title.replace(/^!(\d+)/, '#$1')
+              : action.title}
             {action.error ? (
               <span className="block text-meta text-danger">
                 {t(`git.requests.errors.${action.error.code}`)}
@@ -110,7 +131,7 @@ export function GitActionList({ actions }: { actions: readonly GitAction[] }) {
                   ? t('git.actions.comment')
                   : action.result.number === null
                     ? t(action.result.existed ? 'git.actions.existed' : 'git.actions.created')
-                    : `${action.kind === 'merge_request' || action.kind === 'merge' ? '!' : '#'}${String(action.result.number)}`}
+                    : `${(action.kind === 'merge_request' || action.kind === 'merge') && provider !== 'github' ? '!' : '#'}${String(action.result.number)}`}
                 <ExternalLink size={11} strokeWidth={2} aria-hidden="true" />
               </a>
             ) : (
@@ -266,7 +287,9 @@ export function GitRequestCard({
         <p className="m-0 text-meta text-text-3">{t('git.requests.needsAccount')}</p>
       ) : null}
 
-      {viewing ? <GitActionList actions={request.actions} /> : null}
+      {viewing ? (
+        <GitActionList actions={request.actions} provider={request.repository.provider} />
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5">
         {request.status === 'approved' ? (

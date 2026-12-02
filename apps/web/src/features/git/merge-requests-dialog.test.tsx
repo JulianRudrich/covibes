@@ -88,6 +88,21 @@ afterEach(() => {
 });
 
 describe('MergeRequestsDialog', () => {
+  it('names GitHub pull requests and their numbers correctly', async () => {
+    const githubList: GitMergeRequests = {
+      ...LIST,
+      repository: LIST.repository ? { ...LIST.repository, provider: 'github' } : null,
+      mergeRequests: [mergeRequest({ url: 'https://github.com/verein/vereins-app/pull/7' })],
+    };
+    renderDialog(githubList);
+    const dialog = await screen.findByRole('dialog', { name: 'Pull Requests' });
+    expect(await within(dialog).findByRole('link', { name: /#7 Projektplan/ })).toHaveAttribute(
+      'href',
+      'https://github.com/verein/vereins-app/pull/7',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Pull Request #7 mergen' })).toBeEnabled();
+  });
+
   it('lists the open merge requests with their branches, and what stands in the way', async () => {
     const { dialog } = renderDialog(LIST);
 
@@ -182,7 +197,9 @@ describe('MergeRequestsDialog', () => {
 
     const approver = renderDialog({ ...LIST, hasAccount: false });
     expect(
-      await within(approver.dialog).findByText(/Zum Freigeben brauchst du dein GitLab-Konto\./),
+      await within(approver.dialog).findByText(
+        /Verbinde das für die Freigabe benötigte Repository-Konto/,
+      ),
     ).toBeVisible();
     expect(
       within(approver.dialog).getByRole('button', { name: 'Merge Request !7 zum Mergen vorlegen' }),

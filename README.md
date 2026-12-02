@@ -46,7 +46,7 @@ Coding agents build quickly, but what they build is decided before the first lin
 - **Diagrams, not doodles.** Typed frames for mind maps, architectures, data models, flows and sitemaps, with auto-layout, several boards per project, references from the chat to the canvas, and a history from which changes can be taken back.
 - **A plan that keeps up.** The moderator writes the project plan as suggestions per section, notices when decisions make it outdated, and keeps every version. Milestones appear as a roadmap on the canvas, and tasks are assigned to people.
 - **Straight to coding agents.** Export boards as PNG, SVG and Mermaid and the plan as Markdown and PDF, or download one package with `CLAUDE.md`, `AGENTS.md`, the context files and a feature spec for every task, which the moderator writes out on request.
-- **Connected to your repository.** Agents read the repository; issues, the plan package as a merge request, merging and review comments are requests that wait for approval. Covibes follows the status of tasks and reviews merge requests against the architecture. GitLab is supported today; GitHub follows.
+- **Connected to your repository.** Agents read the repository; issues, the plan package as a pull or merge request, merging and review comments are requests that wait for approval. Covibes follows the status of tasks and reviews changes against the architecture. GitHub and GitLab are supported; the operator configures a GitHub App for GitHub access.
 - **Built for teams.** Invitations, roles, a read-only link, mentions, notifications in the app and by email, and "Since you were away" for everyone who returns.
 - **Sign-in without passwords.** Email codes and links, passkeys, and GitHub, Google or GitLab when configured, with an optional second factor. People manage their sessions, export their data and delete their account, and the closed beta admits only invited or allowlisted addresses.
 - **Costs under control.** Budgets per project, person and instance are reserved before every model call, every attempt is accounted for, and owners see the usage per agent, person and day.
@@ -82,7 +82,7 @@ flowchart LR
   end
   db[("PostgreSQL<br/>row-level security")]
   ai["Claude"]
-  git["GitLab"]
+  git["GitHub / GitLab"]
 
   web -- "HTTP · WebSocket" --> api
   web -- "WebSocket" --> collab
@@ -149,7 +149,7 @@ The [CI workflow](.github/workflows/ci.yml) runs the checks, a production build 
 
 A private instance runs with Docker Compose: PostgreSQL, a setup step, the app, the worker and a backup service, behind a web server with HTTPS. Sign-in works by email, with passkeys and with configured identity providers. Database and uploaded files are backed up on their own, encrypted, optionally into an S3-compatible bucket. Any moment of the last 14 days can be restored, and a backup is restored every week to check it. [`deploy/README.md`](deploy/README.md) covers the first start, sign-in, the web server in front, updates, backups and security, with a [Compose setup](deploy/compose.yaml) and an [environment template](deploy/.env.example). `/health` reports that the process is alive; `/ready` checks the database, the migrations, the worker and the collaboration storage, and reports AI problems separately.
 
-Application data stays on the instance, in PostgreSQL and the file storage. AI requests send the context a task needs to the configured provider, and GitLab and mail use their configured services; review them before you invite a team.
+Application data stays on the instance, in PostgreSQL and the file storage. AI requests send the context a task needs to the configured provider, and Git providers and mail use their configured services; review them before you invite a team.
 
 ## Project structure
 
@@ -184,7 +184,7 @@ Application data stays on the instance, in PostgreSQL and the file storage. AI r
 
 **Built:** the complete V1 feature set from the foundation to the polish (milestones M0 to M7): live chat and canvas, the moderator and specialists, decisions, the plan and roadmap, exports and the package for coding agents, the GitLab integration with approvals, usage limits, German and English, and the Covibes Studio design with dark mode and the phone layout.
 
-**Rework before the closed beta (milestone M8):** dependency security, trustworthy AI budgets, safe recovery of interrupted work, passwordless sign-in and accounts, long conversations, large boards, loading and tablet layouts, and decisions linked to blocks and tasks are done. Workspaces, own provider keys, GitHub and project memory for agents are in review; a connector for your own assistant, onboarding from an existing repository, a guided first session and evaluation fixtures follow. The launch preparation and the end-to-end acceptance test come last.
+**Rework before the closed beta (milestone M8):** dependency security, trustworthy AI budgets, safe recovery of interrupted work, passwordless sign-in and accounts, long conversations, large boards, loading and tablet layouts, and decisions linked to blocks and tasks are done. Workspaces, own provider keys and project memory for agents are in review; a connector for your own assistant, onboarding from an existing repository, a guided first session and evaluation fixtures follow. The launch preparation and the end-to-end acceptance test come last.
 
 The [progress tracker](context/progress-tracker.md) is the source of truth for the current state, and the [spec overview](context/feature-specs/00-overview.md) lists every unit.
 

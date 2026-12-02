@@ -96,6 +96,7 @@ function Compared({
   const approve = useApproveGitRequests(projectId);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [storing, setStoring] = useState(false);
+  const github = plan.repository?.provider === 'github';
 
   const files = plan.files ?? [];
   const counts = STATES.map((state) => ({
@@ -145,7 +146,7 @@ function Compared({
     <>
       <p className={NOTE}>
         <Trans
-          i18nKey="git.mergeRequest.hint"
+          i18nKey={github ? 'github.mergeRequest.hint' : 'git.mergeRequest.hint'}
           values={{ repository }}
           components={{ repo: REPOSITORY }}
         />
@@ -153,7 +154,11 @@ function Compared({
 
       {plan.problem ? (
         <p className="m-0 text-small leading-snug text-text-2">
-          {t(`git.mergeRequest.problems.${plan.problem}`)}
+          {t(
+            github && plan.problem === 'too_large'
+              ? 'github.mergeRequest.tooLarge'
+              : `git.mergeRequest.problems.${plan.problem}`,
+          )}
         </p>
       ) : (
         <>
@@ -199,7 +204,7 @@ function Compared({
       {plan.last ? (
         <p className={NOTE}>
           <Trans
-            i18nKey="git.mergeRequest.last"
+            i18nKey={github ? 'github.mergeRequest.last' : 'git.mergeRequest.last'}
             values={{ number: plan.last.number }}
             components={{
               mr: (
@@ -217,7 +222,9 @@ function Compared({
       ) : null}
 
       {!plan.canRequest ? (
-        <p className={NOTE}>{t('git.mergeRequest.readOnly')}</p>
+        <p className={NOTE}>
+          {t(github ? 'github.mergeRequest.readOnly' : 'git.mergeRequest.readOnly')}
+        </p>
       ) : plan.pending && outcome === null ? (
         <p className={NOTE}>{t('git.mergeRequest.pending')}</p>
       ) : plan.canApprove && !plan.hasAccount ? (
@@ -225,7 +232,11 @@ function Compared({
       ) : null}
       {outcome === 'started' || outcome === 'proposed' ? (
         <p role="status" className="m-0 text-small text-text-2">
-          {t(`git.mergeRequest.outcome.${outcome}`)}
+          {t(
+            github && outcome === 'started'
+              ? 'github.mergeRequest.started'
+              : `git.mergeRequest.outcome.${outcome}`,
+          )}
         </p>
       ) : outcome ? (
         <FieldError>{t(`git.mergeRequest.outcome.${outcome}`)}</FieldError>
@@ -240,7 +251,13 @@ function Compared({
             }}
           >
             <GitPullRequestArrow size={14} strokeWidth={2} aria-hidden="true" />
-            {t(direct ? 'git.mergeRequest.create' : 'git.mergeRequest.propose')}
+            {t(
+              direct
+                ? github
+                  ? 'github.mergeRequest.create'
+                  : 'git.mergeRequest.create'
+                : 'git.mergeRequest.propose',
+            )}
           </Button>
         </div>
       ) : null}
